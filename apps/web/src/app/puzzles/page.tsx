@@ -23,8 +23,8 @@ const PUZZLE_PACK: TacticalPuzzle[] = [
     title: "Royal Knight Fork",
     theme: "Fork",
     rating: 1150,
-    fen: "r1bqkb1r/pppp1ppp/2n5/4p3/2B1n3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5",
-    solutionUci: ["d1e2"],
+    fen: "q3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+    solutionUci: ["d5c7", "e8d7", "c7a8"],
   },
   {
     id: "p2",
@@ -67,6 +67,9 @@ export default function PuzzlesPage() {
   const [step, setStep] = useState(0);
   const [fen, setFen] = useState(PUZZLE_PACK[0].fen);
   const [status, setStatus] = useState<"SOLVING" | "WRONG" | "SOLVED">("SOLVING");
+  const [lastMove, setLastMove] = useState<[string, string] | null>(null);
+  const [isReplying, setIsReplying] = useState(false);
+  const [wrongCount, setWrongCount] = useState(0);
   const [streak, setStreak] = useState(0);
   const [rating, setRating] = useState(1200);
   const [showHint, setShowHint] = useState(false);
@@ -90,11 +93,16 @@ export default function PuzzlesPage() {
         setFen(daily.fen);
         setIdx(0);
         setStep(0);
+        setLastMove(null);
+        setIsReplying(false);
+        setStatus("SOLVING");
+        setShowHint(false);
       })
       .catch(() => {});
   }, []);
 
   const cur = puzzles[idx] ?? PUZZLE_PACK[0];
+  const puzzleColor = cur.fen.split(" ")[1] === "b" ? "black" : "white";
   const dests = getLegalDestsMap("standard", fen);
   const turnColor = fen.split(" ")[1] === "b" ? "black" : "white";
 
@@ -103,42 +111,70 @@ export default function PuzzlesPage() {
     setIdx(nextIdx);
     setFen(p.fen);
     setStep(0);
+    setLastMove(null);
+    setIsReplying(false);
     setStatus("SOLVING");
     setShowHint(false);
   };
 
   const handleMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
-    if (status === "SOLVED") return;
+    if (status === "SOLVED" || isReplying) return;
     const expected = cur.solutionUci[step];
     const played = `${from}${to}${promotion ?? ""}`;
     if (expected && (played === expected || `${from}${to}` === expected.slice(0, 4))) {
       const c = new Chess(fen);
-      c.move({ from, to, promotion: promotion ?? (expected.length > 4 ? (expected[4] as "q") : undefined) });
+      try {
+        c.move({
+          from,
+          to,
+          promotion: promotion ?? (expected.length > 4 ? (expected[4] as "q" | "r" | "b" | "n") : undefined),
+        });
+      } catch {
+        setWrongCount((n) => n + 1);
+        setStatus("WRONG");
+        return;
+      }
       playChessSound("capture", soundPack);
+      const afterPlayerFen = c.fen();
+      setFen(afterPlayerFen);
+      setLastMove([from, to]);
+      setStatus("SOLVING");
+      setShowHint(false);
+
       const nextStep = step + 1;
       if (nextStep >= cur.solutionUci.length) {
-        setFen(c.fen());
         setStatus("SOLVED");
         setStreak((s) => s + 1);
         setRating((r) => r + 15);
       } else {
-        // Play opponent reply automatically
+        // Show player's move first, then play opponent reply after a short beat
         const oppUci = cur.solutionUci[nextStep];
-        c.move({
-          from: oppUci.slice(0, 2),
-          to: oppUci.slice(2, 4),
-          promotion: oppUci.length > 4 ? (oppUci[4] as "q") : undefined,
-        });
-        setFen(c.fen());
-        setStep(nextStep + 1);
-        if (nextStep + 1 >= cur.solutionUci.length) {
-          setStatus("SOLVED");
-          setStreak((s) => s + 1);
-          setRating((r) => r + 15);
-        }
+        setIsReplying(true);
+        setTimeout(() => {
+          const replyGame = new Chess(afterPlayerFen);
+          try {
+            replyGame.move({
+              from: oppUci.slice(0, 2),
+              to: oppUci.slice(2, 4),
+              promotion: oppUci.length > 4 ? (oppUci[4] as "q" | "r" | "b" | "n") : undefined,
+            });
+            playChessSound("move", soundPack);
+            setFen(replyGame.fen());
+            setLastMove([oppUci.slice(0, 2), oppUci.slice(2, 4)]);
+            setStep(nextStep + 1);
+            if (nextStep + 1 >= cur.solutionUci.length) {
+              setStatus("SOLVED");
+              setStreak((s) => s + 1);
+              setRating((r) => r + 15);
+            }
+          } finally {
+            setIsReplying(false);
+          }
+        }, 420);
       }
     } else {
       setStatus("WRONG");
+      setWrongCount((n) => n + 1);
       setStreak(0);
       setRating((r) => Math.max(800, r - 10));
     }
@@ -168,11 +204,13 @@ export default function PuzzlesPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-6">
           <Chess7Board
+            key={`${cur.id}-${wrongCount}`}
             fen={fen}
-            orientation={turnColor}
+            orientation={puzzleColor}
             turnColor={turnColor}
-            movableColor={status === "SOLVED" ? "none" : turnColor}
+            movableColor={status === "SOLVED" || isReplying ? "none" : puzzleColor}
             dests={dests}
+            lastMove={lastMove}
             arrows={
               showHint && hintMove
                 ? [{ orig: hintMove.slice(0, 2), dest: hintMove.slice(2, 4), brush: "blue" }]
@@ -190,7 +228,7 @@ export default function PuzzlesPage() {
               </span>
               <h2 className="mt-1 text-xl font-black text-white">{cur.title}</h2>
               <p className="text-xs text-slate-400">
-                Find the best move for <strong className="text-white">{turnColor.toUpperCase()}</strong>
+                Find the best move for <strong className="text-white">{puzzleColor.toUpperCase()}</strong>
               </p>
             </div>
             <button
