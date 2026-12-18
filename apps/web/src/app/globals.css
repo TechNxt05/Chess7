@@ -58,3 +58,35 @@ body {
 .animate-float-piece {
   animation: floatPiece 8s ease-in-out infinite;
 }
+
+/* Crisp High-Contrast Light Mode Overrides for Tournament Ivory */
+[data-app-theme="light"] {
+  color: #0f172a;
+}
+[data-app-theme="light"] h1,
+[data-app-theme="light"] h2,
+[data-app-theme="light"] h3,
+[data-app-theme="light"] .text-white {
+  color: #0f172a !important;
+}
+[data-app-theme="light"] .text-slate-300,
+[data-app-theme="light"] .text-slate-400 {
+  color: #475569 !important;
+}
+[data-app-theme="light"] .bg-slate-900\/60,
+[data-app-theme="light"] .bg-slate-900\/70,
+[data-app-theme="light"] .bg-slate-950\/70,
+[data-app-theme="light"] .bg-slate-950\/80,
+[data-app-theme="light"] .bg-white\/5,
+[data-app-theme="light"] .bg-white\/\[0\.03\] {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+[data-app-theme="light"] header {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: #e2e8f0 !important;
+}
+[data-app-theme="light"] header .text-white,
+[data-app-theme="light"] header .text-slate-300 {
+  color: #1e293b !important;
+}

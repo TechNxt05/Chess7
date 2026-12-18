@@ -17,6 +17,7 @@ export type BoardThemeId =
 
 export type PieceStyleId =
   | "cburnett"
+  | "real_chaturanga"
   | "royal_3d"
   | "gold_onyx"
   | "neon_cyan"
@@ -25,6 +26,7 @@ export type PieceStyleId =
   | "retro_contrast";
 
 export type AppThemeId =
+  | "chess7_official"
   | "dark"
   | "light"
   | "tech"
@@ -293,8 +295,13 @@ export const BOARD_THEMES: BoardThemeDef[] = [
 export const PIECE_STYLES: Array<{ id: PieceStyleId; name: string; filterCss: string }> = [
   { id: "cburnett", name: "Classic Staunton", filterCss: "none" },
   {
+    id: "real_chaturanga",
+    name: "Real Character 3D (Elephant, Camel, Knight+Horse, King, Queen, Pawn)",
+    filterCss: "drop-shadow(0 4px 5px rgba(0,0,0,0.65))",
+  },
+  {
     id: "royal_3d",
-    name: "Royal 3D Chaturanga (Elephant, Camel, Knight+Horse)",
+    name: "Royal 3D Sculpted SVG",
     filterCss: "drop-shadow(0 5px 5px rgba(0,0,0,0.6))",
   },
   { id: "gold_onyx", name: "Dhoni Gold & Onyx", filterCss: "sepia(0.35) saturate(1.45) drop-shadow(0 2px 3px rgba(0,0,0,0.65))" },
@@ -306,20 +313,29 @@ export const PIECE_STYLES: Array<{ id: PieceStyleId; name: string; filterCss: st
 
 export const APP_THEMES: AppThemeDef[] = [
   {
+    id: "chess7_official",
+    name: "Chess7 Official",
+    tagline: "Signature Midnight Sapphire & Royal Gold",
+    bodyBgClass: "bg-[#080d1a] text-slate-100",
+    defaultBoardTheme: "classic",
+    defaultPieceStyle: "cburnett",
+    defaultSound: "classic",
+  },
+  {
     id: "dark",
     name: "Pro Obsidian (Dark)",
     tagline: "Tournament broadcast dark slate",
     bodyBgClass: "bg-[#090d16] text-slate-100",
-    defaultBoardTheme: "obsidian",
+    defaultBoardTheme: "classic",
     defaultPieceStyle: "cburnett",
     defaultSound: "classic",
   },
   {
     id: "light",
     name: "Tournament Ivory (Light)",
-    tagline: "Clean daylight study & club theme",
+    tagline: "Crisp daylight club & study mode",
     isLight: true,
-    bodyBgClass: "bg-[#f1f5f9] text-slate-900",
+    bodyBgClass: "bg-[#f3efe6] text-slate-900",
     defaultBoardTheme: "classic",
     defaultPieceStyle: "cburnett",
     defaultSound: "classic",

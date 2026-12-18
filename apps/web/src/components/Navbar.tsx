@@ -1,12 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Brain,
+  ChevronDown,
   Compass,
-  Crown,
   FlaskConical,
   LogIn,
   LogOut,
@@ -19,15 +19,60 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { usePresence } from "@/components/PresenceAndInvitesProvider";
 
-const NAV_ITEMS = [
-  { href: "/play", label: "Play", icon: Swords },
-  { href: "/friends", label: "Friends", icon: Users },
-  { href: "/analysis", label: "Analysis", icon: Brain },
-  { href: "/chess-lab", label: "Chess Lab", icon: FlaskConical },
-  { href: "/puzzles", label: "Puzzles", icon: Puzzle },
-  { href: "/learn", label: "Learn", icon: Compass },
-  { href: "/tournaments", label: "Tournaments", icon: Trophy },
-  { href: "/themes", label: "Themes", icon: Palette },
+interface NavDropdownItem {
+  href: string;
+  label: string;
+  desc?: string;
+}
+
+const DROPDOWN_MENUS: Array<{
+  id: string;
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  isLab?: boolean;
+  items: NavDropdownItem[];
+}> = [
+  {
+    id: "play",
+    label: "Play",
+    href: "/play",
+    icon: Swords,
+    items: [
+      { href: "/play", label: "Online & Bots", desc: "Matchmaking, 9 variants & Stockfish bots" },
+      { href: "/friends", label: "Friends & Invites", desc: "Challenge friends & share links" },
+      { href: "/tournaments", label: "Tournaments", desc: "Swiss, Arena & Round-Robin" },
+    ],
+  },
+  {
+    id: "lab",
+    label: "Chess Lab",
+    href: "/chess-lab",
+    icon: FlaskConical,
+    isLab: true,
+    items: [
+      { href: "/chess-lab", label: "Lab Overview", desc: "Model registry & health" },
+      { href: "/chess-lab/compare", label: "Compare AIs", desc: "Multi-model consensus & arrows" },
+      { href: "/chess-lab/play", label: "Play Against AI", desc: "Challenge lab models" },
+      { href: "/chess-lab/battles", label: "AI Battles", desc: "Live AI-vs-AI matches" },
+      { href: "/chess-lab/benchmarks", label: "Benchmarks", desc: "Suites & CSV/JSON export" },
+      { href: "/chess-lab/hybrid", label: "Hybrid AI", desc: "Blunder-shielded orchestrator" },
+      { href: "/chess-lab/explorer", label: "Explorer & Coach", desc: "Grounded LLM coaching" },
+      { href: "/chess-lab/settings", label: "AI Config", desc: "Provider & worker status" },
+    ],
+  },
+  {
+    id: "study",
+    label: "Study",
+    href: "/analysis",
+    icon: Brain,
+    items: [
+      { href: "/analysis", label: "Analysis Studio", desc: "Stockfish 19 + Lichess + AI Coach" },
+      { href: "/puzzles", label: "Tactical Puzzles", desc: "Mates, forks, pins & sacrifices" },
+      { href: "/learn", label: "Mastery Academy", desc: "ECO openings & endgame drills" },
+      { href: "/themes", label: "Themes & 3D Pieces", desc: "App, board & 3D character sets" },
+    ],
+  },
 ];
 
 const MOBILE_TABS = [
@@ -35,13 +80,14 @@ const MOBILE_TABS = [
   { href: "/chess-lab", label: "Chess Lab", icon: FlaskConical },
   { href: "/puzzles", label: "Puzzles", icon: Puzzle },
   { href: "/analysis", label: "Analysis", icon: Brain },
-  { href: "/friends", label: "Friends", icon: Users },
+  { href: "/themes", label: "Themes", icon: Palette },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
   const { user, pendingFriendCount, logout } = useAuth();
   const { onlineCount } = usePresence();
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   return (
     <>
@@ -58,40 +104,97 @@ export function Navbar() {
             </span>
           </Link>
 
-          {/* Desktop Navigation */}
+          {/* Desktop Navigation with Dropdowns */}
           <nav className="hidden items-center gap-1 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-1 md:flex">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = pathname?.startsWith(item.href);
-              const isFriends = item.href === "/friends";
-              const isLab = item.href === "/chess-lab";
+            {DROPDOWN_MENUS.map((menu) => {
+              const Icon = menu.icon;
+              const active =
+                pathname?.startsWith(menu.href) ||
+                menu.items.some((it) => pathname?.startsWith(it.href));
+              const isOpen = openMenu === menu.id;
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                    active
-                      ? isLab
-                        ? "bg-cyan-400 text-slate-950 shadow-sm"
-                        : "bg-amber-400 text-slate-950 shadow-sm"
-                      : isLab
-                        ? "text-cyan-300 hover:bg-cyan-400/10 hover:text-cyan-200"
-                        : "text-slate-300 hover:bg-white/[0.08] hover:text-white"
-                  }`}
+                <div
+                  key={menu.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenMenu(menu.id)}
+                  onMouseLeave={() => setOpenMenu(null)}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {item.label}
-                  {isFriends && user && (onlineCount > 0 || pendingFriendCount > 0) && (
-                    <span className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-black text-emerald-300">
-                      {pendingFriendCount > 0 ? `+${pendingFriendCount}` : onlineCount}
-                    </span>
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu(isOpen ? null : menu.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? menu.isLab
+                          ? "bg-cyan-400 text-slate-950 shadow-sm"
+                          : "bg-amber-400 text-slate-950 shadow-sm"
+                        : menu.isLab
+                          ? "text-cyan-300 hover:bg-cyan-400/10 hover:text-cyan-200"
+                          : "text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {menu.label}
+                    <ChevronDown className="h-3 w-3 opacity-75" />
+                  </button>
+
+                  {isOpen && (
+                    <div className="absolute left-0 top-full z-50 w-64 pt-1.5">
+                      <div className="rounded-2xl border border-white/15 bg-[#0e1526] p-1.5 shadow-2xl">
+                        {menu.items.map((item) => (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setOpenMenu(null)}
+                            className={`block rounded-xl px-3 py-2 transition ${
+                              pathname === item.href
+                                ? "bg-amber-400/15 text-amber-300"
+                                : "text-slate-200 hover:bg-white/[0.07]"
+                            }`}
+                          >
+                            <div className="text-xs font-bold">{item.label}</div>
+                            {item.desc && (
+                              <div className="text-[10px] text-slate-400">{item.desc}</div>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
                   )}
-                </Link>
+                </div>
               );
             })}
+
+            <Link
+              href="/friends"
+              className={`relative inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                pathname?.startsWith("/friends")
+                  ? "bg-amber-400 text-slate-950 shadow-sm"
+                  : "text-slate-300 hover:bg-white/[0.08] hover:text-white"
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              Friends
+              {user && (onlineCount > 0 || pendingFriendCount > 0) && (
+                <span className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-black text-emerald-300">
+                  {pendingFriendCount > 0 ? `+${pendingFriendCount}` : onlineCount}
+                </span>
+              )}
+            </Link>
+
+            <Link
+              href="/themes"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                pathname?.startsWith("/themes")
+                  ? "bg-amber-400 text-slate-950 shadow-sm"
+                  : "text-slate-300 hover:bg-white/[0.08] hover:text-white"
+              }`}
+            >
+              <Palette className="h-3.5 w-3.5" />
+              Themes
+            </Link>
           </nav>
 
-          {/* User Profile / Auth Actions (PC & Mobile Header) */}
+          {/* User Profile / Auth Actions */}
           <div className="flex items-center gap-2">
             {user ? (
               <div className="flex items-center gap-2">
@@ -142,7 +245,6 @@ export function Navbar() {
           {MOBILE_TABS.map((item) => {
             const Icon = item.icon;
             const active = pathname?.startsWith(item.href);
-            const isFriends = item.href === "/friends";
             return (
               <Link
                 key={item.href}
@@ -151,14 +253,7 @@ export function Navbar() {
                   active ? "text-amber-400" : "text-slate-400 hover:text-white"
                 }`}
               >
-                <div className="relative">
-                  <Icon className="h-4 w-4" />
-                  {isFriends && user && (onlineCount > 0 || pendingFriendCount > 0) && (
-                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-black text-slate-950">
-                      {pendingFriendCount > 0 ? pendingFriendCount : onlineCount}
-                    </span>
-                  )}
-                </div>
+                <Icon className="h-4 w-4" />
                 <span>{item.label}</span>
               </Link>
             );

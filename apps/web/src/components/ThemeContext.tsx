@@ -32,10 +32,10 @@ interface ThemeCtxValue {
 const ThemeCtx = createContext<ThemeCtxValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [appThemeId, setAppThemeId] = useState<AppThemeId>("dark");
-  const [themeId, setThemeId] = useState<BoardThemeId>("dhoni");
-  const [pieceStyleId, setPieceStyleId] = useState<PieceStyleId>("gold_onyx");
-  const [soundPack, setSoundPack] = useState<SoundPackId>("cricket");
+  const [appThemeId, setAppThemeId] = useState<AppThemeId>("chess7_official");
+  const [themeId, setThemeId] = useState<BoardThemeId>("classic");
+  const [pieceStyleId, setPieceStyleId] = useState<PieceStyleId>("cburnett");
+  const [soundPack, setSoundPack] = useState<SoundPackId>("classic");
 
   useEffect(() => {
     const savedApp = localStorage.getItem("chess7_app_theme") as AppThemeId | null;
@@ -72,12 +72,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     updateSound(def.defaultSound);
   };
 
+  // App Theme and Board Theme are completely independent
   const applyAppThemePreset = (id: AppThemeId) => {
     const def = getAppThemeById(id);
     updateAppTheme(def.id);
-    updateTheme(def.defaultBoardTheme);
-    updatePiece(def.defaultPieceStyle);
-    updateSound(def.defaultSound);
   };
 
   const appTheme = getAppThemeById(appThemeId);

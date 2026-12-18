@@ -69,7 +69,12 @@ export function Chess7Board({
       },
     });
     apiRef.current = cg;
+    const ro = new ResizeObserver(() => {
+      cg.redrawAll();
+    });
+    ro.observe(containerRef.current);
     return () => {
+      ro.disconnect();
       cg.destroy();
       apiRef.current = null;
     };
@@ -135,7 +140,23 @@ export function Chess7Board({
           font-weight: 700;
         }
         ${
-          pieceStyleId === "royal_3d"
+          pieceStyleId === "real_chaturanga"
+            ? `
+          .chess7-cg-wrap piece { background-size: contain !important; background-repeat: no-repeat !important; background-position: center !important; }
+          .chess7-cg-wrap piece.king.white { background-image: url("/pieces/real-chaturanga/wK.png") !important; }
+          .chess7-cg-wrap piece.queen.white { background-image: url("/pieces/real-chaturanga/wQ.png") !important; }
+          .chess7-cg-wrap piece.rook.white { background-image: url("/pieces/real-chaturanga/wR.png") !important; }
+          .chess7-cg-wrap piece.bishop.white { background-image: url("/pieces/real-chaturanga/wB.png") !important; }
+          .chess7-cg-wrap piece.knight.white { background-image: url("/pieces/real-chaturanga/wN.png") !important; }
+          .chess7-cg-wrap piece.pawn.white { background-image: url("/pieces/real-chaturanga/wP.png") !important; }
+          .chess7-cg-wrap piece.king.black { background-image: url("/pieces/real-chaturanga/bK.png") !important; }
+          .chess7-cg-wrap piece.queen.black { background-image: url("/pieces/real-chaturanga/bQ.png") !important; }
+          .chess7-cg-wrap piece.rook.black { background-image: url("/pieces/real-chaturanga/bR.png") !important; }
+          .chess7-cg-wrap piece.bishop.black { background-image: url("/pieces/real-chaturanga/bB.png") !important; }
+          .chess7-cg-wrap piece.knight.black { background-image: url("/pieces/real-chaturanga/bN.png") !important; }
+          .chess7-cg-wrap piece.pawn.black { background-image: url("/pieces/real-chaturanga/bP.png") !important; }
+        `
+            : pieceStyleId === "royal_3d"
             ? `
           .chess7-cg-wrap piece.king.white { background-image: url("/pieces/royal-3d/wK.svg") !important; }
           .chess7-cg-wrap piece.queen.white { background-image: url("/pieces/royal-3d/wQ.svg") !important; }
@@ -162,7 +183,7 @@ export function Chess7Board({
             {theme.watermark}
           </div>
         )}
-        <div ref={containerRef} className="h-full w-full" />
+        <div ref={containerRef} className="aspect-square w-full" />
       </div>
 
       {pendingPromo && (

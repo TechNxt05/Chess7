@@ -9,7 +9,6 @@ import {
   APP_THEMES,
   BOARD_THEMES,
   CHESS_LEGENDS_GALLERY,
-  DHONI_TRIBUTE,
   PIECE_STYLES,
   type SoundPackId,
 } from "@/lib/themes";
@@ -93,10 +92,10 @@ export default function ThemesPage() {
             </div>
             <button
               type="button"
-              onClick={() => setPieceStyleId("royal_3d")}
+              onClick={() => setPieceStyleId("real_chaturanga")}
               className="w-full rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
             >
-              Preview Royal 3D Pieces (Elephant Rook • Camel Bishop • Knight+Horse)
+              Preview Real 3D Characters (Elephant • Camel • Knight+Horse)
             </button>
           </div>
         </div>
@@ -188,37 +187,21 @@ export default function ThemesPage() {
         </div>
       </div>
 
-      {/* Dhoni #7 & Chess Legends Portrait Gallery + Wikimedia Commons Credits */}
+      {/* Chess Legends Portrait Gallery + Wikimedia Commons Credits */}
       <section className="space-y-4 rounded-3xl border border-white/10 bg-slate-900/70 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-base font-black text-white">
               <Crown className="h-4 w-4 text-amber-400" />
-              Dhoni #7 &amp; Chess Legends Theme Gallery
+              Chess Legends Theme Gallery
             </h2>
             <p className="text-xs text-slate-400">
-              Portraits featured in the Dhoni #7 and Chess Legends themes, with full Wikimedia Commons attribution.
+              Portraits featured in the Chess Legends theme, with full Wikimedia Commons attribution.
             </p>
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-          {/* Dhoni Tribute Card */}
-          <div className="overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-b from-[#0A2259] to-slate-950">
-            <img
-              src={DHONI_TRIBUTE.image}
-              alt={DHONI_TRIBUTE.name}
-              className="h-44 w-full object-cover object-top"
-            />
-            <div className="p-3">
-              <div className="text-sm font-black text-amber-300">{DHONI_TRIBUTE.name}</div>
-              <div className="text-[11px] text-slate-300">{DHONI_TRIBUTE.subtitle}</div>
-              <div className="mt-1.5 text-[10px] text-slate-400">
-                Photo: {DHONI_TRIBUTE.artist} ({DHONI_TRIBUTE.license})
-              </div>
-            </div>
-          </div>
-
+        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
           {/* 10 Chess Legends */}
           {CHESS_LEGENDS_GALLERY.map((gm) => (
             <div

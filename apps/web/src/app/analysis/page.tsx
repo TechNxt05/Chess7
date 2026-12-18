@@ -287,55 +287,58 @@ function AnalysisContent() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="flex items-stretch justify-center gap-2 lg:col-span-6">
-          {/* Vertical Eval Bar */}
-          <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-lg border border-white/20 bg-slate-900">
-            <div className="w-full flex-1 bg-slate-900" />
-            <div className="w-full bg-white transition-all duration-300" style={{ height: `${winWhite}%` }} />
-            <span
-              className={`absolute left-0 right-0 text-center text-[9px] font-black ${
-                winWhite >= 50 ? "bottom-1 text-slate-900" : "top-1 text-white"
-              }`}
-            >
-              {formatEvalLabel(currentEval)}
-            </span>
+        <div className="flex flex-col items-center gap-2 lg:col-span-6">
+          <div className="flex w-full max-w-[512px] items-stretch gap-2">
+            {/* Vertical Eval Bar — matched strictly to board height */}
+            <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-lg border border-white/20 bg-slate-900">
+              <div className="w-full flex-1 bg-slate-900" />
+              <div className="w-full bg-white transition-all duration-300" style={{ height: `${winWhite}%` }} />
+              <span
+                className={`absolute left-0 right-0 text-center text-[9px] font-black ${
+                  winWhite >= 50 ? "bottom-1 text-slate-900" : "top-1 text-white"
+                }`}
+              >
+                {formatEvalLabel(currentEval)}
+              </span>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <Chess7Board
+                fen={displayFen}
+                orientation={flipped ? "black" : "white"}
+                turnColor={displayFen.split(" ")[1] === "b" ? "black" : "white"}
+                movableColor="both"
+                dests={dests}
+                arrows={arrows}
+                lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
+                onMove={(from, to, promotion) => playExploreMove(from, to, promotion)}
+              />
+            </div>
           </div>
 
-          <div className="w-full max-w-[480px] space-y-2">
-            <Chess7Board
-              fen={displayFen}
-              orientation={flipped ? "black" : "white"}
-              turnColor={displayFen.split(" ")[1] === "b" ? "black" : "white"}
-              movableColor="both"
-              dests={dests}
-              arrows={arrows}
-              lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
-              onMove={(from, to, promotion) => playExploreMove(from, to, promotion)}
-            />
-            <div className="flex flex-wrap justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFlipped((f) => !f)}
+              className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white"
+            >
+              ⇄ Flip Board
+            </button>
+            {bestUci && bestUci.length >= 4 && (
               <button
                 type="button"
-                onClick={() => setFlipped((f) => !f)}
-                className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white"
+                onClick={() =>
+                  playExploreMove(
+                    bestUci.slice(0, 2),
+                    bestUci.slice(2, 4),
+                    (bestUci[4] as "q" | "r" | "b" | "n" | undefined)
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
               >
-                ⇄ Flip Board
+                <Sparkles className="h-3.5 w-3.5" /> Play Best ({currentEval?.bestMoveSan})
               </button>
-              {bestUci && bestUci.length >= 4 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    playExploreMove(
-                      bestUci.slice(0, 2),
-                      bestUci.slice(2, 4),
-                      (bestUci[4] as "q" | "r" | "b" | "n" | undefined)
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
-                >
-                  <Sparkles className="h-3.5 w-3.5" /> Play Best ({currentEval?.bestMoveSan})
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
 

@@ -128,7 +128,7 @@ export function classifyMove(
   const winBefore = move.color === "w" ? evalBefore.winPctWhite : 100 - evalBefore.winPctWhite;
   const winAfter = move.color === "w" ? evalAfter.winPctWhite : 100 - evalAfter.winPctWhite;
   const winDrop = Math.max(0, winBefore - winAfter);
-  const accuracy = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669));
+  const rawAccuracy = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669));
   const isBest = evalBefore.bestMoveUci === move.uci;
   const lostMat = pieceMaterialValue(evalAfter.fen, move.color) < pieceMaterialValue(evalBefore.fen, move.color);
 
@@ -143,6 +143,11 @@ export function classifyMove(
   else if (winDrop <= 13.0) classification = "INACCURACY";
   else if (winDrop <= 23.0) classification = "MISTAKE";
   else classification = "BLUNDER";
+
+  const accuracy =
+    classification === "BOOK" || classification === "BEST" || classification === "BRILLIANT"
+      ? 100
+      : rawAccuracy;
 
   return {
     ply: move.ply,

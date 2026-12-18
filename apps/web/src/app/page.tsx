@@ -28,15 +28,6 @@ export default function HomePage() {
       >
         <div className="grid items-center gap-8 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-7">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
-                <Crown className="h-3.5 w-3.5" /> Chess7 Pro Ecosystem
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-cyan-300">
-                <FlaskConical className="h-3.5 w-3.5" /> Chess Lab AI Division
-              </span>
-            </div>
-
             <h1 className="text-3xl font-black tracking-tight text-white sm:text-5xl sm:leading-[1.08]">
               Play, Analyze &amp; Benchmark{" "}
               <span className="bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-200 bg-clip-text text-transparent">
