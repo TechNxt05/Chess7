@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
-import { CheckCircle2, Flame, Lightbulb, RotateCcw } from "lucide-react";
+import { CheckCircle2, Flame, Lightbulb, RotateCcw, X } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { playChessSound } from "@/lib/sound";
@@ -69,10 +69,36 @@ export default function PuzzlesPage() {
   const [status, setStatus] = useState<"SOLVING" | "WRONG" | "SOLVED">("SOLVING");
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
   const [isReplying, setIsReplying] = useState(false);
-  const [wrongCount, setWrongCount] = useState(0);
+  const [showSolvedModal, setShowSolvedModal] = useState(false);
+  const [solvedCountdown, setSolvedCountdown] = useState(10);
   const [streak, setStreak] = useState(0);
   const [rating, setRating] = useState(1200);
   const [showHint, setShowHint] = useState(false);
+  const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearActionTimer = () => {
+    if (actionTimerRef.current) {
+      clearTimeout(actionTimerRef.current);
+      actionTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearActionTimer(), []);
+
+  useEffect(() => {
+    if (!showSolvedModal) return;
+    setSolvedCountdown(10);
+    const interval = setInterval(() => {
+      setSolvedCountdown((c) => (c <= 1 ? 0 : c - 1));
+    }, 1000);
+    const timer = setTimeout(() => {
+      setShowSolvedModal(false);
+    }, 10000);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timer);
+    };
+  }, [showSolvedModal]);
 
   useEffect(() => {
     void fetch("https://lichess.org/api/puzzle/daily")
@@ -107,20 +133,32 @@ export default function PuzzlesPage() {
   const turnColor = fen.split(" ")[1] === "b" ? "black" : "white";
 
   const selectPuzzle = (nextIdx: number) => {
+    clearActionTimer();
     const p = puzzles[nextIdx];
     setIdx(nextIdx);
     setFen(p.fen);
     setStep(0);
     setLastMove(null);
     setIsReplying(false);
+    setShowSolvedModal(false);
     setStatus("SOLVING");
     setShowHint(false);
+  };
+
+  const markSolved = () => {
+    setStatus("SOLVED");
+    setShowSolvedModal(true);
+    setStreak((s) => s + 1);
+    setRating((r) => r + 15);
   };
 
   const handleMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
     if (status === "SOLVED" || isReplying) return;
     const expected = cur.solutionUci[step];
     const played = `${from}${to}${promotion ?? ""}`;
+    const prevFen = fen;
+    const prevLastMove = lastMove;
+
     if (expected && (played === expected || `${from}${to}` === expected.slice(0, 4))) {
       const c = new Chess(fen);
       try {
@@ -130,8 +168,6 @@ export default function PuzzlesPage() {
           promotion: promotion ?? (expected.length > 4 ? (expected[4] as "q" | "r" | "b" | "n") : undefined),
         });
       } catch {
-        setWrongCount((n) => n + 1);
-        setStatus("WRONG");
         return;
       }
       playChessSound("capture", soundPack);
@@ -143,14 +179,12 @@ export default function PuzzlesPage() {
 
       const nextStep = step + 1;
       if (nextStep >= cur.solutionUci.length) {
-        setStatus("SOLVED");
-        setStreak((s) => s + 1);
-        setRating((r) => r + 15);
+        markSolved();
       } else {
-        // Show player's move first, then play opponent reply after a short beat
         const oppUci = cur.solutionUci[nextStep];
         setIsReplying(true);
-        setTimeout(() => {
+        clearActionTimer();
+        actionTimerRef.current = setTimeout(() => {
           const replyGame = new Chess(afterPlayerFen);
           try {
             replyGame.move({
@@ -163,9 +197,7 @@ export default function PuzzlesPage() {
             setLastMove([oppUci.slice(0, 2), oppUci.slice(2, 4)]);
             setStep(nextStep + 1);
             if (nextStep + 1 >= cur.solutionUci.length) {
-              setStatus("SOLVED");
-              setStreak((s) => s + 1);
-              setRating((r) => r + 15);
+              markSolved();
             }
           } finally {
             setIsReplying(false);
@@ -173,10 +205,25 @@ export default function PuzzlesPage() {
         }, 420);
       }
     } else {
+      // Allow the legal move visually first, indicate wrong, then revert back
+      const wrongGame = new Chess(prevFen);
+      try {
+        wrongGame.move({ from, to, promotion });
+      } catch {
+        return;
+      }
+      setFen(wrongGame.fen());
+      setLastMove([from, to]);
       setStatus("WRONG");
-      setWrongCount((n) => n + 1);
       setStreak(0);
       setRating((r) => Math.max(800, r - 10));
+      setIsReplying(true);
+      clearActionTimer();
+      actionTimerRef.current = setTimeout(() => {
+        setFen(prevFen);
+        setLastMove(prevLastMove);
+        setIsReplying(false);
+      }, 650);
     }
   };
 
@@ -204,7 +251,7 @@ export default function PuzzlesPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-6">
           <Chess7Board
-            key={`${cur.id}-${wrongCount}`}
+            key={cur.id}
             fen={fen}
             orientation={puzzleColor}
             turnColor={turnColor}
@@ -257,7 +304,7 @@ export default function PuzzlesPage() {
 
           {status === "WRONG" && (
             <div className="rounded-2xl border border-red-400/40 bg-red-500/15 p-3 text-xs font-bold text-red-200">
-              Not the best move — try again or use a Hint!
+              {isReplying ? "Wrong move — reverting..." : "Not the best move — try again or use a Hint!"}
             </div>
           )}
 
@@ -300,6 +347,40 @@ export default function PuzzlesPage() {
           </div>
         </div>
       </div>
+
+      {showSolvedModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 p-6 text-center shadow-2xl">
+            <button
+              type="button"
+              aria-label="Close solved popup"
+              onClick={() => setShowSolvedModal(false)}
+              className="absolute right-4 top-4 rounded-xl bg-white/10 p-1.5 text-slate-300 transition hover:bg-white/20 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-300">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
+            <h3 className="text-xl font-black text-white">Puzzle Solved!</h3>
+            <p className="mt-1 text-xs text-slate-300">
+              +15 Rating • Current Streak: <strong className="text-amber-300">{streak}</strong>
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => selectPuzzle((idx + 1) % puzzles.length)}
+                className="rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-black text-slate-950 transition hover:bg-emerald-300"
+              >
+                Next Puzzle →
+              </button>
+            </div>
+            <p className="mt-3 text-[11px] text-slate-400">
+              Auto-closing in {solvedCountdown}s
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
