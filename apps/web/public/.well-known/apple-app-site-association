@@ -1,0 +1,11 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "TEAMID.com.chess7.app",
+        "paths": ["/friend/add*", "/game/*", "/play*"]
+      }
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "Chess7",
+    "slug": "chess7",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "chess7",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#090d16"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.chess7.app",
+      "associatedDomains": ["applinks:chess7-one.vercel.app"]
+    },
+    "android": {
+      "package": "com.chess7.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#090d16"
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "chess7-one.vercel.app",
+              "pathPrefix": "/friend/add"
+            },
+            {
+              "scheme": "https",
+              "host": "chess7-one.vercel.app",
+              "pathPrefix": "/game/"
+            },
+            {
+              "scheme": "https",
+              "host": "chess7-one.vercel.app",
+              "pathPrefix": "/play"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}

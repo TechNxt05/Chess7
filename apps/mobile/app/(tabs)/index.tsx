@@ -1,0 +1,102 @@
+import React from "react";
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
+import { useMobileAuth } from "../../src/context/AuthContext";
+
+const QUICK_CONTROLS = [
+  { tc: "1+0", label: "Bullet" },
+  { tc: "2+1", label: "Bullet" },
+  { tc: "3+0", label: "Blitz" },
+  { tc: "3+2", label: "Blitz" },
+  { tc: "5+0", label: "Blitz" },
+  { tc: "10+0", label: "Rapid" },
+  { tc: "15+10", label: "Rapid" },
+  { tc: "30+0", label: "Classical" },
+  { tc: "9 Variants", label: "Custom" },
+];
+
+export default function HomeTab() {
+  const router = useRouter();
+  const { user } = useMobileAuth();
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.brandRow}>
+        <Image
+          source={require("../../assets/chess7-logo.jpg")}
+          style={styles.logo}
+        />
+        <View>
+          <Text style={styles.title}>Chess7</Text>
+          <Text style={styles.subtitle}>
+            {user ? `Signed in as ${user.username}` : "Synced with chess7-one.vercel.app"}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Quick Pairing</Text>
+        <View style={styles.grid}>
+          {QUICK_CONTROLS.map((item) => (
+            <TouchableOpacity
+              key={item.tc}
+              style={styles.tile}
+              onPress={() => router.push("/play")}
+            >
+              <Text style={styles.tileTc}>{item.tc}</Text>
+              <Text style={styles.tileLabel}>{item.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/friends")}>
+        <Text style={styles.actionTitle}>Friends &amp; Universal Invite Links</Text>
+        <Text style={styles.actionSub}>Share links that open in App or Web seamlessly</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/lab")}>
+        <Text style={styles.actionTitle}>Chess Lab AI Studio</Text>
+        <Text style={styles.actionSub}>Model health, Lichess Cloud &amp; Grounded AI Coach</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#090d16" },
+  content: { padding: 16, gap: 14 },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 4 },
+  logo: { width: 44, height: 44, borderRadius: 10 },
+  title: { color: "#f8fafc", fontSize: 22, fontWeight: "800" },
+  subtitle: { color: "#94a3b8", fontSize: 12 },
+  card: {
+    backgroundColor: "#111722",
+    borderColor: "rgba(255,255,255,0.1)",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+  },
+  sectionTitle: { color: "#f8fafc", fontSize: 15, fontWeight: "700", marginBottom: 10 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tile: {
+    width: "31%",
+    backgroundColor: "#182030",
+    borderColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  tileTc: { color: "#ffffff", fontSize: 15, fontWeight: "700" },
+  tileLabel: { color: "#94a3b8", fontSize: 11, marginTop: 2 },
+  actionRow: {
+    backgroundColor: "#111722",
+    borderColor: "rgba(255,255,255,0.1)",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+  },
+  actionTitle: { color: "#f8fafc", fontSize: 14, fontWeight: "700" },
+  actionSub: { color: "#94a3b8", fontSize: 12, marginTop: 2 },
+});
