@@ -8,6 +8,13 @@ import type { Key } from "chessground/types";
 import type { DrawShape } from "chessground/draw";
 import { useChess7Theme } from "./ThemeContext";
 
+export interface SquareBadge {
+  square: string;
+  symbol: string;
+  label?: string;
+  bgClass?: string;
+}
+
 interface Chess7BoardProps {
   fen: string;
   orientation?: "white" | "black";
@@ -17,6 +24,7 @@ interface Chess7BoardProps {
   lastMove?: [string, string] | null;
   checkColor?: "white" | "black" | false;
   arrows?: Array<{ orig: string; dest: string; brush?: string }>;
+  squareBadge?: SquareBadge | null;
   onMove?: (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => void;
   premovable?: boolean;
 }
@@ -30,6 +38,7 @@ export function Chess7Board({
   lastMove = null,
   checkColor = false,
   arrows = [],
+  squareBadge = null,
   onMove,
   premovable = true,
 }: Chess7BoardProps) {
@@ -196,6 +205,34 @@ export function Chess7Board({
           </div>
         )}
         <div ref={containerRef} className="aspect-square w-full" />
+        {squareBadge && (() => {
+          const sq = squareBadge.square;
+          const fileIdx = sq.charCodeAt(0) - 97;
+          const rankIdx = Number(sq[1]) - 1;
+          if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) return null;
+          const col = orientation === "white" ? fileIdx : 7 - fileIdx;
+          const row = orientation === "white" ? 7 - rankIdx : rankIdx;
+          return (
+            <div
+              className="pointer-events-none absolute z-20"
+              style={{
+                left: `${col * 12.5}%`,
+                top: `${row * 12.5}%`,
+                width: "12.5%",
+                height: "12.5%",
+              }}
+              title={squareBadge.label}
+            >
+              <span
+                className={`absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black leading-none shadow-md ring-2 ring-white/90 sm:h-6 sm:w-6 sm:text-[11px] ${
+                  squareBadge.bgClass ?? "bg-[#81b64c] text-white"
+                }`}
+              >
+                {squareBadge.symbol}
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       {pendingPromo && (

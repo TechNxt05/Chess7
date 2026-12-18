@@ -311,6 +311,18 @@ function AnalysisContent() {
                 dests={dests}
                 arrows={arrows}
                 lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
+                squareBadge={(() => {
+                  if (variation || !activeMove) return null;
+                  const analyzed = analysis.analyzedMoves[currentPly];
+                  if (!analyzed) return null;
+                  const meta = CLASSIFICATION_META[analyzed.classification];
+                  return {
+                    square: activeMove.to,
+                    symbol: meta.symbol,
+                    label: meta.label,
+                    bgClass: meta.boardBadgeClass,
+                  };
+                })()}
                 onMove={(from, to, promotion) => playExploreMove(from, to, promotion)}
               />
             </div>

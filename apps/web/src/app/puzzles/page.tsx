@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import { CheckCircle2, Flame, Lightbulb, RotateCcw, X } from "lucide-react";
-import { Chess7Board } from "@/components/Chess7Board";
+import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { playChessSound } from "@/lib/sound";
 
@@ -68,6 +68,7 @@ export default function PuzzlesPage() {
   const [fen, setFen] = useState(PUZZLE_PACK[0].fen);
   const [status, setStatus] = useState<"SOLVING" | "WRONG" | "SOLVED">("SOLVING");
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
+  const [squareBadge, setSquareBadge] = useState<SquareBadge | null>(null);
   const [isReplying, setIsReplying] = useState(false);
   const [showSolvedModal, setShowSolvedModal] = useState(false);
   const [solvedCountdown, setSolvedCountdown] = useState(10);
@@ -120,6 +121,7 @@ export default function PuzzlesPage() {
         setIdx(0);
         setStep(0);
         setLastMove(null);
+        setSquareBadge(null);
         setIsReplying(false);
         setStatus("SOLVING");
         setShowHint(false);
@@ -139,6 +141,7 @@ export default function PuzzlesPage() {
     setFen(p.fen);
     setStep(0);
     setLastMove(null);
+    setSquareBadge(null);
     setIsReplying(false);
     setShowSolvedModal(false);
     setStatus("SOLVING");
@@ -178,6 +181,13 @@ export default function PuzzlesPage() {
       setShowHint(false);
 
       const nextStep = step + 1;
+      setSquareBadge({
+        square: to,
+        symbol: nextStep >= cur.solutionUci.length ? "★" : "✓",
+        label: nextStep >= cur.solutionUci.length ? "Best Move" : "Correct",
+        bgClass: "bg-[#81b64c] text-white",
+      });
+
       if (nextStep >= cur.solutionUci.length) {
         markSolved();
       } else {
@@ -195,6 +205,7 @@ export default function PuzzlesPage() {
             playChessSound("move", soundPack);
             setFen(replyGame.fen());
             setLastMove([oppUci.slice(0, 2), oppUci.slice(2, 4)]);
+            setSquareBadge(null);
             setStep(nextStep + 1);
             if (nextStep + 1 >= cur.solutionUci.length) {
               markSolved();
@@ -205,7 +216,7 @@ export default function PuzzlesPage() {
         }, 420);
       }
     } else {
-      // Allow the legal move visually first, indicate wrong, then revert back
+      // Allow the legal move visually first, indicate wrong on piece, then revert back
       const wrongGame = new Chess(prevFen);
       try {
         wrongGame.move({ from, to, promotion });
@@ -214,6 +225,12 @@ export default function PuzzlesPage() {
       }
       setFen(wrongGame.fen());
       setLastMove([from, to]);
+      setSquareBadge({
+        square: to,
+        symbol: "×",
+        label: "Wrong Move",
+        bgClass: "bg-[#ca3431] text-white",
+      });
       setStatus("WRONG");
       setStreak(0);
       setRating((r) => Math.max(800, r - 10));
@@ -222,6 +239,7 @@ export default function PuzzlesPage() {
       actionTimerRef.current = setTimeout(() => {
         setFen(prevFen);
         setLastMove(prevLastMove);
+        setSquareBadge(null);
         setIsReplying(false);
       }, 650);
     }
@@ -258,6 +276,7 @@ export default function PuzzlesPage() {
             movableColor={status === "SOLVED" || isReplying ? "none" : puzzleColor}
             dests={dests}
             lastMove={lastMove}
+            squareBadge={squareBadge}
             arrows={
               showHint && hintMove
                 ? [{ orig: hintMove.slice(0, 2), dest: hintMove.slice(2, 4), brush: "blue" }]

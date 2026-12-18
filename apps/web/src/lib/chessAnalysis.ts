@@ -56,18 +56,18 @@ export interface GameAnalysisSummary {
 
 export const CLASSIFICATION_META: Record<
   MoveClassification,
-  { symbol: string; label: string; badgeClass: string }
+  { symbol: string; label: string; badgeClass: string; boardBadgeClass: string }
 > = {
-  BRILLIANT: { symbol: "!!", label: "Brilliant", badgeClass: "bg-cyan-500 text-white" },
-  GREAT: { symbol: "!", label: "Great Move", badgeClass: "bg-blue-600 text-white" },
-  BEST: { symbol: "★", label: "Best Move", badgeClass: "bg-emerald-600 text-white" },
-  EXCELLENT: { symbol: "✓", label: "Excellent", badgeClass: "bg-emerald-500/20 text-emerald-300" },
-  GOOD: { symbol: "○", label: "Good", badgeClass: "bg-teal-500/20 text-teal-300" },
-  BOOK: { symbol: "📖", label: "Book", badgeClass: "bg-amber-500/20 text-amber-300" },
-  INACCURACY: { symbol: "?!", label: "Inaccuracy", badgeClass: "bg-amber-400 text-slate-950" },
-  MISTAKE: { symbol: "?", label: "Mistake", badgeClass: "bg-orange-500 text-white" },
-  BLUNDER: { symbol: "??", label: "Blunder", badgeClass: "bg-red-600 text-white" },
-  MISSED_WIN: { symbol: "×", label: "Missed Win", badgeClass: "bg-rose-600 text-white" },
+  BRILLIANT: { symbol: "!!", label: "Brilliant", badgeClass: "bg-cyan-500 text-white", boardBadgeClass: "bg-[#1baaa7] text-white" },
+  GREAT: { symbol: "!", label: "Great Move", badgeClass: "bg-blue-600 text-white", boardBadgeClass: "bg-[#5b8bb4] text-white" },
+  BEST: { symbol: "★", label: "Best Move", badgeClass: "bg-emerald-600 text-white", boardBadgeClass: "bg-[#81b64c] text-white" },
+  EXCELLENT: { symbol: "✓", label: "Excellent", badgeClass: "bg-emerald-500/20 text-emerald-300", boardBadgeClass: "bg-[#81b64c] text-white" },
+  GOOD: { symbol: "○", label: "Good", badgeClass: "bg-teal-500/20 text-teal-300", boardBadgeClass: "bg-[#96af8b] text-white" },
+  BOOK: { symbol: "📖", label: "Book", badgeClass: "bg-amber-500/20 text-amber-300", boardBadgeClass: "bg-[#a88865] text-white" },
+  INACCURACY: { symbol: "?!", label: "Inaccuracy", badgeClass: "bg-amber-400 text-slate-950", boardBadgeClass: "bg-[#f0c15c] text-slate-950" },
+  MISTAKE: { symbol: "?", label: "Mistake", badgeClass: "bg-orange-500 text-white", boardBadgeClass: "bg-[#e6912c] text-white" },
+  BLUNDER: { symbol: "??", label: "Blunder", badgeClass: "bg-red-600 text-white", boardBadgeClass: "bg-[#ca3431] text-white" },
+  MISSED_WIN: { symbol: "×", label: "Missed Win", badgeClass: "bg-rose-600 text-white", boardBadgeClass: "bg-[#db504a] text-white" },
 };
 
 function emptyCounts(): Record<MoveClassification, number> {
