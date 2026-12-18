@@ -1,4 +1,5 @@
 export type BoardThemeId =
+  | "velvet_pastel"
   | "dhoni"
   | "space"
   | "cricket"
@@ -26,6 +27,7 @@ export type PieceStyleId =
   | "retro_contrast";
 
 export type AppThemeId =
+  | "velvet_pastel"
   | "chess7_official"
   | "dark"
   | "light"
@@ -75,6 +77,20 @@ export interface BoardThemeDef {
 }
 
 export const BOARD_THEMES: BoardThemeDef[] = [
+  {
+    id: "velvet_pastel",
+    name: "Velvet Pastel",
+    tagline: "Soft Lavender Mist & Dusk Plum • Borderless Tonal Finish",
+    badge: "NEW PASTEL",
+    lightSq: "#EAE3F8",
+    darkSq: "#6E5B8B",
+    highlightLast: "rgba(196, 181, 253, 0.45)",
+    borderClass: "shadow-2xl shadow-purple-950/50",
+    frameBg: "from-[#261f35] via-[#1f192c] to-[#261f35]",
+    coordColor: "#DDD6FE",
+    defaultPieceStyle: "cburnett",
+    defaultSound: "classic",
+  },
   {
     id: "dhoni",
     name: "Dhoni (#7 Captain Cool)",
@@ -312,6 +328,15 @@ export const PIECE_STYLES: Array<{ id: PieceStyleId; name: string; filterCss: st
 ];
 
 export const APP_THEMES: AppThemeDef[] = [
+  {
+    id: "velvet_pastel",
+    name: "Velvet Pastel",
+    tagline: "Borderless dusk plum, soft lavender & pastel mint",
+    bodyBgClass: "bg-[#130f1c] text-[#f2eef9]",
+    defaultBoardTheme: "velvet_pastel",
+    defaultPieceStyle: "cburnett",
+    defaultSound: "classic",
+  },
   {
     id: "chess7_official",
     name: "Chess7 Official",

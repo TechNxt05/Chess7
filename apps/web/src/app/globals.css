@@ -3,10 +3,145 @@
 @import "chessground/assets/chessground.cburnett.css";
 
 :root {
-  --bg-canvas: #090d16;
-  --bg-surface: #111827;
-  --bg-elevated: #172033;
-  --border-hairline: rgba(255, 255, 255, 0.08);
+  --bg-canvas: #080d1a;
+  --bg-surface: #131c31;
+  --bg-elevated: #1b2742;
+  --bg-header: rgba(13, 20, 36, 0.92);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 12px 32px -14px rgba(0, 0, 0, 0.45);
+}
+
+/* Per-Theme Solid Tonal Surfaces & Borderless Elevation */
+[data-app-theme="velvet_pastel"] {
+  --bg-canvas: #130f1c;
+  --bg-surface: #261f35;
+  --bg-elevated: #312844;
+  --bg-header: rgba(24, 19, 36, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(5, 2, 12, 0.65);
+}
+
+[data-app-theme="chess7_official"] {
+  --bg-canvas: #080d1a;
+  --bg-surface: #131c31;
+  --bg-elevated: #1c2844;
+  --bg-header: rgba(12, 18, 34, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(2, 6, 18, 0.65);
+}
+
+[data-app-theme="dark"] {
+  --bg-canvas: #0b0e14;
+  --bg-surface: #161b26;
+  --bg-elevated: #1f2636;
+  --bg-header: rgba(16, 20, 29, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(0, 0, 0, 0.65);
+}
+
+[data-app-theme="light"] {
+  --bg-canvas: #efeae0;
+  --bg-surface: #faf8f4;
+  --bg-elevated: #ffffff;
+  --bg-header: rgba(250, 248, 244, 0.94);
+  --border-tonal: rgba(15, 23, 42, 0.05);
+  --shadow-tonal: 0 10px 28px -14px rgba(15, 23, 42, 0.12);
+}
+
+[data-app-theme="tech"] {
+  --bg-canvas: #06110e;
+  --bg-surface: #0f211c;
+  --bg-elevated: #162f28;
+  --bg-header: rgba(9, 24, 20, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(0, 12, 8, 0.65);
+}
+
+[data-app-theme="space"] {
+  --bg-canvas: #08091b;
+  --bg-surface: #151736;
+  --bg-elevated: #1f224d;
+  --bg-header: rgba(13, 15, 38, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(2, 2, 16, 0.7);
+}
+
+[data-app-theme="cricket"] {
+  --bg-canvas: #071710;
+  --bg-surface: #11291e;
+  --bg-elevated: #183829;
+  --bg-header: rgba(10, 28, 20, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(2, 12, 7, 0.65);
+}
+
+[data-app-theme="dhoni"] {
+  --bg-canvas: #08132e;
+  --bg-surface: #12224a;
+  --bg-elevated: #1a2f63;
+  --bg-header: rgba(11, 23, 54, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(2, 8, 24, 0.7);
+}
+
+[data-app-theme="chess_legends"] {
+  --bg-canvas: #0d0b18;
+  --bg-surface: #1c1831;
+  --bg-elevated: #262142;
+  --bg-header: rgba(18, 15, 34, 0.94);
+  --border-tonal: transparent;
+  --shadow-tonal: 0 14px 36px -16px rgba(4, 2, 14, 0.7);
+}
+
+/* Universal Borderless Tonal-Elevation System across ALL themes */
+[data-app-theme] .bg-slate-900\/60,
+[data-app-theme] .bg-slate-900\/70,
+[data-app-theme] .bg-slate-900\/80,
+[data-app-theme] .bg-slate-900\/90,
+[data-app-theme] .bg-slate-900,
+[data-app-theme] .bg-slate-950\/60,
+[data-app-theme] .bg-slate-950\/70,
+[data-app-theme] .bg-slate-950\/80,
+[data-app-theme] .bg-slate-950\/90,
+[data-app-theme] .bg-slate-950 {
+  background-color: var(--bg-surface) !important;
+  box-shadow: var(--shadow-tonal);
+}
+
+[data-app-theme] .bg-white\/5,
+[data-app-theme] .bg-white\/\[0\.03\],
+[data-app-theme] .bg-white\/\[0\.04\] {
+  background-color: var(--bg-elevated) !important;
+}
+
+/* Eliminate harsh 1px grey "AI slop" borders in favor of clean tonal separation */
+[data-app-theme] .border-white\/5,
+[data-app-theme] .border-white\/10,
+[data-app-theme] .border-white\/15,
+[data-app-theme] .border-white\/20,
+[data-app-theme] .border-slate-700,
+[data-app-theme] .border-slate-800,
+[data-app-theme] .border-slate-800\/80 {
+  border-color: var(--border-tonal) !important;
+}
+
+[data-app-theme] header {
+  background-color: var(--bg-header) !important;
+  border-color: var(--border-tonal) !important;
+  box-shadow: 0 8px 24px -16px rgba(0, 0, 0, 0.55);
+}
+
+/* Velvet Pastel soft pastel accents */
+[data-app-theme="velvet_pastel"] .text-amber-400,
+[data-app-theme="velvet_pastel"] .text-amber-300 {
+  color: #ddd6fe !important;
+}
+[data-app-theme="velvet_pastel"] .bg-amber-400\/15,
+[data-app-theme="velvet_pastel"] .bg-amber-500\/15 {
+  background-color: rgba(196, 181, 253, 0.16) !important;
+}
+[data-app-theme="velvet_pastel"] .border-amber-400 {
+  border-color: rgba(196, 181, 253, 0.55) !important;
 }
 
 body {
@@ -69,19 +204,6 @@ body {
 [data-app-theme="light"] .text-slate-300,
 [data-app-theme="light"] .text-slate-400 {
   color: #475569 !important;
-}
-[data-app-theme="light"] .bg-slate-900\/60,
-[data-app-theme="light"] .bg-slate-900\/70,
-[data-app-theme="light"] .bg-slate-950\/70,
-[data-app-theme="light"] .bg-slate-950\/80,
-[data-app-theme="light"] .bg-white\/5,
-[data-app-theme="light"] .bg-white\/\[0\.03\] {
-  background-color: #ffffff !important;
-  border-color: #cbd5e1 !important;
-}
-[data-app-theme="light"] header {
-  background-color: rgba(255, 255, 255, 0.92) !important;
-  border-color: #e2e8f0 !important;
 }
 [data-app-theme="light"] header .text-white,
 [data-app-theme="light"] header .text-slate-300 {

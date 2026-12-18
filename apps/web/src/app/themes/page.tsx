@@ -41,14 +41,14 @@ export default function ThemesPage() {
           Chess7 App, Board &amp; 3D Piece Themes Studio
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Switch full-app themes (Light, Dark, Tech, Space, Cricket, Dhoni #7, Animated Chess Legends), 15 board themes, and our sculpted <strong>Royal 3D Chaturanga</strong> piece set.
+          Switch full-app themes (Velvet Pastel, Chess7 Official, Light, Dark, Tech, Space, Cricket, Dhoni #7, Animated Chess Legends), {BOARD_THEMES.length} board themes, and our sculpted <strong>Royal 3D Chaturanga</strong> piece set.
         </p>
       </div>
 
       {/* App-Wide Themes */}
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-amber-400">
-          <Sparkles className="h-4 w-4" /> App-Wide Themes (7)
+          <Sparkles className="h-4 w-4" /> App-Wide Themes ({APP_THEMES.length})
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {APP_THEMES.map((at) => {
@@ -58,10 +58,10 @@ export default function ThemesPage() {
                 key={at.id}
                 type="button"
                 onClick={() => applyAppThemePreset(at.id)}
-                className={`rounded-2xl border p-4 text-left transition ${
+                className={`rounded-2xl p-4 text-left transition ${
                   active
-                    ? "border-amber-400 bg-amber-400/15 shadow-lg shadow-amber-500/10"
-                    : "border-white/10 bg-slate-900/60 hover:border-white/25"
+                    ? "bg-amber-400/15 ring-2 ring-amber-400/60 shadow-lg"
+                    : "bg-slate-900/60 hover:bg-white/5"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
