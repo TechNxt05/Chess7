@@ -132,6 +132,18 @@ export function Chess7Board({
         .chess7-cg-wrap cg-board square.last-move {
           background-color: ${theme.highlightLast} !important;
         }
+        .chess7-cg-wrap cg-board square.selected {
+          background-color: rgba(34, 197, 94, 0.42) !important;
+        }
+        .chess7-cg-wrap cg-board square.move-dest {
+          background: radial-gradient(rgba(15, 23, 42, 0.36) 22%, rgba(0, 0, 0, 0) 24%) !important;
+        }
+        .chess7-cg-wrap cg-board square.oc.move-dest {
+          background: radial-gradient(transparent 0%, transparent 76%, rgba(15, 23, 42, 0.38) 78%) !important;
+        }
+        .chess7-cg-wrap cg-board square.move-dest:hover {
+          background: rgba(34, 197, 94, 0.28) !important;
+        }
         .chess7-cg-wrap piece {
           filter: ${pieceFilter};
         }
