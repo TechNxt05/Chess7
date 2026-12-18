@@ -6,4 +6,7 @@ dist
 *.tsbuildinfo
 android/.gradle
 android/app/build
+apps/mobile/android
+apps/mobile/.expo
+*.apk
 DEPLOYMENT_GUIDE.local.md
