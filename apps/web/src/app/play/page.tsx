@@ -122,6 +122,11 @@ function PlayPageContent() {
   const [botThinking, setBotThinking] = useState(false);
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
   const [showBestArrow, setShowBestArrow] = useState(true);
+  const [showBotSetupModal, setShowBotSetupModal] = useState(false);
+  const [showGameOverModal, setShowGameOverModal] = useState(false);
+
+  const default1500Bot =
+    CHESS7_BOTS.find((b) => b.id === "captain-cool") ?? CHESS7_BOTS[0];
 
   useEffect(() => {
     try {
@@ -131,6 +136,24 @@ function PlayPageContent() {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    const m = search.get("mode");
+    if (m === "bot") {
+      setMode("BOT");
+      setShowBotSetupModal(true);
+    } else if (m === "pass") {
+      setMode("PASS_PLAY");
+    }
+  }, [search]);
+
+  useEffect(() => {
+    if ((mode === "BOT" || mode === "PASS_PLAY") && localGame.status === "COMPLETED") {
+      setShowGameOverModal(true);
+    } else {
+      setShowGameOverModal(false);
+    }
+  }, [mode, localGame.status, localGame.id]);
 
   const presetTc = TIME_CONTROL_PRESETS.find((t) => t.id === tcId) ?? TIME_CONTROL_PRESETS[5];
   const tc = useCustomTime
@@ -457,7 +480,7 @@ function PlayPageContent() {
             type="button"
             onClick={() => {
               setMode("BOT");
-              startLocalGame("BOT", "standard", liveAnalysisEnabled);
+              setShowBotSetupModal(true);
             }}
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 sm:flex-initial sm:px-4 ${
               mode === "BOT" ? "bg-amber-400 text-slate-950" : "text-slate-300"
@@ -842,14 +865,14 @@ function PlayPageContent() {
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="flex items-stretch justify-center gap-2 lg:col-span-7">
+          <div className="flex min-w-0 items-stretch justify-center gap-2 lg:col-span-7">
             {localAnalysisUnlocked && (
               <AdvantageBar
                 evalPos={localCurEval}
                 orientation={mode === "BOT" && humanColor === "b" ? "black" : "white"}
               />
             )}
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <Chess7Board
                 fen={localGame.fen}
                 orientation={mode === "BOT" && humanColor === "b" ? "black" : "white"}
@@ -910,8 +933,23 @@ function PlayPageContent() {
                   <button
                     type="button"
                     onClick={() => {
-                      const u = undoLastMove(localGame);
-                      if (u) setLocalGame(u);
+                      if (mode === "BOT") {
+                        // If it's human's turn, undo both the bot's reply and human's last move
+                        // so the bot doesn't immediately play again.
+                        if (localGame.turn === humanColor) {
+                          if (localGame.moves.length >= 2) {
+                            const u1 = undoLastMove(localGame);
+                            const u2 = u1 ? undoLastMove(u1) : null;
+                            if (u2) setLocalGame(u2);
+                          }
+                        } else {
+                          const u = undoLastMove(localGame);
+                          if (u) setLocalGame(u);
+                        }
+                      } else {
+                        const u = undoLastMove(localGame);
+                        if (u) setLocalGame(u);
+                      }
                     }}
                     className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20"
                   >
@@ -920,7 +958,13 @@ function PlayPageContent() {
                 )}
                 <button
                   type="button"
-                  onClick={() => startPracticeSession(practiceType)}
+                  onClick={() => {
+                    if (mode === "BOT") {
+                      setShowBotSetupModal(true);
+                    } else {
+                      startLocalGame("PASS_PLAY", variant, liveAnalysisEnabled);
+                    }
+                  }}
                   className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> New Game
@@ -1271,6 +1315,167 @@ function PlayPageContent() {
             <p className="mt-3 font-mono text-sm font-black text-amber-300">
               Room Code: {createdRoom.roomCode}
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Bot Setup Modal */}
+      {showBotSetupModal && mode === "BOT" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-md rounded-3xl bg-slate-900 p-6 shadow-2xl">
+            <button
+              type="button"
+              aria-label="Close bot setup and play default 1500 Elo"
+              onClick={() => {
+                setBotTier(default1500Bot.tier);
+                setSelectedBot(default1500Bot);
+                setHumanColor("w");
+                setShowBotSetupModal(false);
+                startLocalGame("BOT", "standard", liveAnalysisEnabled, undefined, default1500Bot, "w");
+              }}
+              className="absolute right-4 top-4 rounded-xl bg-white/10 p-1.5 text-slate-300 hover:bg-white/20 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mb-4 flex items-center gap-2">
+              <Bot className="h-5 w-5 text-amber-400" />
+              <h3 className="text-lg font-black text-white">Setup Bot Match</h3>
+            </div>
+            <div className="space-y-4 text-xs">
+              <div>
+                <div className="mb-1.5 font-bold uppercase text-slate-400">Bot Tier</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(Object.keys(BOT_TIER_META) as BotTier[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        setBotTier(t);
+                        const first = CHESS7_BOTS.find((b) => b.tier === t);
+                        if (first) setSelectedBot(first);
+                      }}
+                      className={`rounded-lg px-2.5 py-1.5 font-bold ${
+                        botTier === t ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 font-bold uppercase text-slate-400">Select Opponent</div>
+                <div className="grid max-h-44 gap-1.5 overflow-y-auto pr-1">
+                  {CHESS7_BOTS.filter((b) => b.tier === botTier).map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setSelectedBot(b)}
+                      className={`flex items-center justify-between rounded-xl px-3 py-2 text-left transition ${
+                        selectedBot.id === b.id
+                          ? "bg-amber-400/20 text-white ring-2 ring-amber-400/60"
+                          : "bg-white/5 text-slate-300 hover:bg-white/10"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-bold">
+                        <span>{b.avatar}</span>
+                        <span>{b.name}</span>
+                      </span>
+                      <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-black text-amber-300">
+                        {b.elo} Elo
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 font-bold uppercase text-slate-400">Play As</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["w", "b"] as const).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setHumanColor(c)}
+                      className={`rounded-xl py-2 font-black ${
+                        humanColor === c ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
+                      }`}
+                    >
+                      {c === "w" ? "♔ White" : "♚ Black"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBotSetupModal(false);
+                  startLocalGame("BOT", "standard", liveAnalysisEnabled, undefined, selectedBot, humanColor);
+                }}
+                className="w-full rounded-xl bg-amber-400 py-2.5 text-sm font-black text-slate-950 hover:bg-amber-300"
+              >
+                Start Match vs {selectedBot.name} ({selectedBot.elo})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Checkmate / Game Over Popup Modal */}
+      {showGameOverModal && localGame.status === "COMPLETED" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 p-6 text-center shadow-2xl">
+            <button
+              type="button"
+              aria-label="Close game result"
+              onClick={() => setShowGameOverModal(false)}
+              className="absolute right-4 top-4 rounded-xl bg-white/10 p-1.5 text-slate-300 hover:bg-white/20 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
+              <Crown className="h-7 w-7" />
+            </div>
+            <h3 className="text-xl font-black text-white">
+              {localGame.result === "1/2-1/2"
+                ? "Game Drawn"
+                : mode === "BOT"
+                  ? (humanColor === "w" && localGame.result === "1-0") ||
+                    (humanColor === "b" && localGame.result === "0-1")
+                    ? "You Won!"
+                    : `${selectedBot.name} Won`
+                  : localGame.result === "1-0"
+                    ? "White Won!"
+                    : "Black Won!"}
+            </h3>
+            <p className="mt-1 text-xs text-slate-300">
+              {localGame.isCheckmate ? "Checkmate" : localGame.resultReason ?? "Game Over"} •{" "}
+              <span className="font-mono font-bold text-amber-300">{localGame.result}</span>
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowGameOverModal(false);
+                  if (mode === "BOT") {
+                    setShowBotSetupModal(true);
+                  } else {
+                    startLocalGame("PASS_PLAY", variant, liveAnalysisEnabled);
+                  }
+                }}
+                className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+              >
+                New Game
+              </button>
+              <Link
+                href={`/analysis?pgn=${encodeURIComponent(localGame.pgn)}`}
+                className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
+              >
+                Analyze Game
+              </Link>
+            </div>
           </div>
         </div>
       )}

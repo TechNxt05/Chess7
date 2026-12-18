@@ -139,7 +139,7 @@ export default function HomePage() {
                 icon: Bot,
                 title: "Play Stockfish 19 Bots",
                 sub: "Offline browser bots from 250 to 3200 Elo",
-                href: "/play",
+                href: "/play?mode=bot",
               },
               {
                 icon: Brain,

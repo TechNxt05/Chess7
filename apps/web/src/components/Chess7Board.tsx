@@ -132,8 +132,11 @@ export function Chess7Board({
   )}`;
 
   return (
-    <div className="relative mx-auto w-full max-w-[480px] select-none">
+    <div className="relative mx-auto w-full min-w-0 max-w-[480px] select-none">
       <style>{`
+        .chess7-cg-wrap, .chess7-cg-wrap cg-container {
+          max-width: 100% !important;
+        }
         .chess7-cg-wrap cg-board {
           background-image: url("${svgUrl}") !important;
           background-size: 100% 100% !important;
@@ -197,7 +200,7 @@ export function Chess7Board({
       `}</style>
 
       <div
-        className={`chess7-cg-wrap relative aspect-square w-full overflow-hidden rounded-2xl ${theme.borderClass}`}
+        className={`chess7-cg-wrap relative aspect-square w-full min-w-0 max-w-full overflow-hidden rounded-2xl ${theme.borderClass}`}
       >
         {theme.watermark && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-7xl font-black tracking-tighter text-white/[0.08]">

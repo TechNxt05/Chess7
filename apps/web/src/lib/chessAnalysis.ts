@@ -85,9 +85,47 @@ export function cpToWinPct(cp: number, mate: number | null): number {
 
 export function formatEvalLabel(ev?: PositionEval | null): string {
   if (!ev) return "0.0";
-  if (ev.mate !== null) return ev.mate > 0 ? `M${ev.mate}` : `-M${Math.abs(ev.mate)}`;
+  if (ev.mate !== null) {
+    if (ev.mate === 0) return ev.cp >= 0 ? "1-0" : "0-1";
+    return ev.mate > 0 ? `M${ev.mate}` : `-M${Math.abs(ev.mate)}`;
+  }
   const pawns = ev.cp / 100;
   return `${pawns > 0 ? "+" : ""}${pawns.toFixed(1)}`;
+}
+
+function getTerminalPositionEval(fen: string): PositionEval | null {
+  try {
+    const c = new Chess(fen);
+    if (c.isCheckmate()) {
+      // Side to move is checkmated, so the opposite side won
+      const whiteWon = c.turn() === "b";
+      return {
+        fen,
+        cp: whiteWon ? 10000 : -10000,
+        mate: 0,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        depth: 0,
+        winPctWhite: whiteWon ? 100 : 0,
+        source: "STOCKFISH",
+      };
+    }
+    if (c.isDraw()) {
+      return {
+        fen,
+        cp: 0,
+        mate: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        depth: 0,
+        winPctWhite: 50,
+        source: "STOCKFISH",
+      };
+    }
+  } catch {
+    // ignore non-standard FENs
+  }
+  return null;
 }
 
 function uciToSan(fen: string, uci: string | null): string | null {
@@ -133,7 +171,8 @@ export function classifyMove(
   const lostMat = pieceMaterialValue(evalAfter.fen, move.color) < pieceMaterialValue(evalBefore.fen, move.color);
 
   let classification: MoveClassification;
-  if (move.ply <= 10 && openingDetected && winDrop <= 3.5) classification = "BOOK";
+  if (move.isCheckmate || move.san.endsWith("#")) classification = "BEST";
+  else if (move.ply <= 10 && openingDetected && winDrop <= 3.5) classification = "BOOK";
   else if (winBefore >= 82 && winAfter <= 60) classification = "MISSED_WIN";
   else if (move.ply > 4 && (isBest || winDrop <= 1.5) && lostMat && winAfter >= 45) classification = "BRILLIANT";
   else if (isBest || winDrop <= 0.5) classification = "BEST";
@@ -337,6 +376,7 @@ export async function getPersonalityBotMove(
       if (!gotUci && line.includes("uciok")) {
         gotUci = true;
         if (bot.elo >= 1320 && bot.elo < 3100) {
+          w.postMessage(`setoption name Skill Level value ${Math.max(0, Math.min(20, bot.skill))}`);
           w.postMessage("setoption name UCI_LimitStrength value true");
           w.postMessage(`setoption name UCI_Elo value ${bot.elo}`);
         } else {
@@ -347,8 +387,9 @@ export async function getPersonalityBotMove(
         }
         w.postMessage("isready");
       } else if (gotUci && line.includes("readyok")) {
+        const effectiveThinkMs = bot.elo >= 1400 ? Math.max(bot.thinkMs, 520) : bot.thinkMs;
         w.postMessage(`position fen ${fen}`);
-        w.postMessage(`go movetime ${bot.thinkMs}`);
+        w.postMessage(`go movetime ${effectiveThinkMs}`);
       } else if (line.startsWith("info ") && line.includes(" pv ")) {
         const pvIdxMatch = line.match(/multipv (\d+)/);
         const pvMatch = line.match(/ pv ([a-h][1-8][a-h][1-8][qrbn]?)/);
@@ -397,6 +438,8 @@ export async function getPersonalityBotMove(
 
 export async function getSinglePositionAssist(fen: string, depth = 13): Promise<PositionEval | null> {
   if (typeof window === "undefined") return null;
+  const terminal = getTerminalPositionEval(fen);
+  if (terminal) return terminal;
   return new Promise((resolve) => {
     const w = new Worker("/stockfish/stockfish-19-lite-single.js");
     let gotUci = false;
@@ -501,8 +544,10 @@ export function useChessAnalysis(
       return p;
     };
 
-    const evalSf = (worker: Worker, fen: string): Promise<PositionEval> =>
-      new Promise((resolve) => {
+    const evalSf = (worker: Worker, fen: string): Promise<PositionEval> => {
+      const terminal = getTerminalPositionEval(fen);
+      if (terminal) return Promise.resolve(terminal);
+      return new Promise((resolve) => {
         const turn = fen.split(" ")[1] === "b" ? "b" : "w";
         let latestCp = 0;
         let latestMate: number | null = null;
@@ -545,6 +590,7 @@ export function useChessAnalysis(
         worker.postMessage(`position fen ${fen}`);
         worker.postMessage(`go depth ${depth}`);
       });
+    };
 
     const run = async () => {
       for (const fen of missing) {

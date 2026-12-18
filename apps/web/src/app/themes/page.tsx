@@ -77,8 +77,8 @@ export default function ThemesPage() {
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Sticky Live Board + 3D Piece Preview */}
-        <div className="lg:col-span-5">
-          <div className="sticky top-20 space-y-4 rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl">
+        <div className="min-w-0 lg:col-span-5">
+          <div className="sticky top-20 space-y-4 rounded-3xl border border-white/10 bg-slate-900/70 p-3 shadow-2xl sm:p-5">
             <Chess7Board fen={fen} movableColor="both" lastMove={["e2", "e4"]} />
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span>Live Interactive Preview</span>
