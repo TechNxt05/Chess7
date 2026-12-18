@@ -1,15 +1,12 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import {
-  applyVariantMove,
-  createInitialGameState,
   detectChessEndgame,
   detectChessOpening,
   getLegalDestsMap,
-  type Chess7GameState,
 } from "@chess7/chess-engine";
 import {
   ChevronFirst,
@@ -33,42 +30,24 @@ import {
   type ExplorerMove,
   type TablebaseResult,
 } from "@/lib/chessAnalysis";
-
-function replayMoves(initialFen: string | undefined, moves: Chess7GameState["moves"], id: string) {
-  let g = createInitialGameState({
-    id,
-    variant: "standard",
-    whiteName: "White",
-    blackName: "Black",
-    initialFen,
-  });
-  for (const m of moves) {
-    const next = applyVariantMove(g, {
-      from: m.from,
-      to: m.to,
-      promotion: m.promotion as "q" | "r" | "b" | "n" | undefined,
-      elapsedMs: m.timeSpentMs,
-    });
-    if (next) g = next;
-  }
-  return g;
-}
+import {
+  INITIAL_STANDARD_FEN,
+  addOrFollowMove,
+  createMoveTreeFromMoves,
+  getLastNodeInLine,
+  getLineFromNode,
+  getPathToNode,
+  getTreeRows,
+  toMoveRecords,
+  type MoveTree,
+} from "@/lib/moveTree";
 
 function AnalysisContent() {
   const params = useSearchParams();
-  const [mainGame, setMainGame] = useState<Chess7GameState>(() =>
-    createInitialGameState({
-      id: "analysis-1",
-      variant: "standard",
-      whiteName: "White",
-      blackName: "Black",
-    })
+  const [moveTree, setMoveTree] = useState<MoveTree>(() =>
+    createMoveTreeFromMoves(INITIAL_STANDARD_FEN, [])
   );
-  const [activePly, setActivePly] = useState<number | null>(null);
-  const [variation, setVariation] = useState<{ branchPly: number; game: Chess7GameState } | null>(
-    null
-  );
-  const [varActivePly, setVarActivePly] = useState<number | null>(null);
+  const [currentNodeId, setCurrentNodeId] = useState<string>("root");
 
   const [flipped, setFlipped] = useState(false);
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
@@ -76,33 +55,50 @@ function AnalysisContent() {
   const [explorerMoves, setExplorerMoves] = useState<ExplorerMove[]>([]);
   const [tablebase, setTablebase] = useState<TablebaseResult | null>(null);
 
-  const activeGame = variation ? variation.game : mainGame;
-  const analysis = useChessAnalysis(activeGame.moves, 13, engineMode);
+  const currentNode = moveTree.nodes[currentNodeId] ?? moveTree.nodes[moveTree.rootId];
+  const lineNodes = useMemo(() => getLineFromNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
+  const lineRecords = useMemo(() => toMoveRecords(lineNodes), [lineNodes]);
+  const analysis = useChessAnalysis(lineRecords, 13, engineMode);
+
+  const treeRows = useMemo(() => getTreeRows(moveTree), [moveTree]);
+  const mainLineRow = treeRows[0];
+  const isOnMainLine = useMemo(() => {
+    if (currentNode.id === moveTree.rootId) return true;
+    return mainLineRow?.nodes.some((n) => n.id === currentNode.id) ?? true;
+  }, [currentNode.id, moveTree.rootId, mainLineRow]);
 
   const loadPgnText = (raw: string) => {
     try {
       const c = new Chess();
       c.loadPgn(raw);
       const hist = c.history({ verbose: true });
-      let g = createInitialGameState({
-        id: "analysis-import",
-        variant: "standard",
-        whiteName: "White",
-        blackName: "Black",
-      });
+      const replay = new Chess();
+      const builtMoves: Array<{
+        from: string;
+        to: string;
+        promotion?: "q" | "r" | "b" | "n";
+        san: string;
+        fenAfter: string;
+      }> = [];
       for (const mv of hist) {
-        const next = applyVariantMove(g, {
+        const played = replay.move({
           from: mv.from,
           to: mv.to,
           promotion: mv.promotion as "q" | "r" | "b" | "n" | undefined,
-          elapsedMs: 1000,
         });
-        if (next) g = next;
+        if (played) {
+          builtMoves.push({
+            from: played.from,
+            to: played.to,
+            promotion: played.promotion as "q" | "r" | "b" | "n" | undefined,
+            san: played.san,
+            fenAfter: replay.fen(),
+          });
+        }
       }
-      setMainGame(g);
-      setActivePly(null);
-      setVariation(null);
-      setVarActivePly(null);
+      const nextTree = createMoveTreeFromMoves(INITIAL_STANDARD_FEN, builtMoves);
+      setMoveTree(nextTree);
+      setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
     } catch {
       // ignore invalid PGN
     }
@@ -114,26 +110,15 @@ function AnalysisContent() {
     if (p) {
       loadPgnText(p);
     } else if (fenParam) {
-      setMainGame(
-        createInitialGameState({
-          id: "analysis-fen",
-          variant: "standard",
-          whiteName: "White",
-          blackName: "Black",
-          initialFen: fenParam,
-        })
-      );
-      setActivePly(null);
-      setVariation(null);
-      setVarActivePly(null);
+      const nextTree = createMoveTreeFromMoves(fenParam, []);
+      setMoveTree(nextTree);
+      setCurrentNodeId(nextTree.rootId);
     }
   }, [params]);
 
-  const currentPly = variation
-    ? varActivePly ?? variation.game.moves.length
-    : activePly ?? mainGame.moves.length;
-  const activeMove = currentPly === 0 ? null : activeGame.moves[currentPly - 1] ?? null;
-  const displayFen = currentPly === 0 ? activeGame.initialFen : activeMove?.fenAfter ?? activeGame.fen;
+  const currentPly = currentNode.ply;
+  const activeMove = currentNode.id === moveTree.rootId ? null : currentNode;
+  const displayFen = currentNode.fenAfter;
   const currentEval = analysis.evalsByPly[currentPly];
 
   useEffect(() => {
@@ -150,52 +135,34 @@ function AnalysisContent() {
   }, [displayFen]);
 
   const playExploreMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
-    if (!variation) {
-      const nextMainMove = mainGame.moves[currentPly];
-      const uci = `${from}${to}${promotion ?? ""}`;
-      if (nextMainMove && nextMainMove.uci === uci) {
-        setActivePly(currentPly + 1);
-        return;
-      }
-      const base = replayMoves(
-        mainGame.initialFen,
-        mainGame.moves.slice(0, currentPly),
-        `${mainGame.id}-var`
-      );
-      const next = applyVariantMove(base, { from, to, promotion, elapsedMs: 1000 });
-      if (next) {
-        setVariation({ branchPly: currentPly, game: next });
-        setVarActivePly(null);
-      }
-    } else {
-      const base = replayMoves(
-        variation.game.initialFen,
-        variation.game.moves.slice(0, currentPly),
-        variation.game.id
-      );
-      const next = applyVariantMove(base, { from, to, promotion, elapsedMs: 1000 });
-      if (next) {
-        setVariation({ branchPly: variation.branchPly, game: next });
-        setVarActivePly(null);
-      }
+    const res = addOrFollowMove(moveTree, currentNode.id, { from, to, promotion });
+    if (res) {
+      setMoveTree(res.tree);
+      setCurrentNodeId(res.nodeId);
     }
   };
 
   const exitVariation = () => {
-    if (!variation) return;
-    setActivePly(variation.branchPly);
-    setVariation(null);
-    setVarActivePly(null);
+    setCurrentNodeId(getLastNodeInLine(moveTree, moveTree.rootId));
   };
 
   const dests = getLegalDestsMap("standard", displayFen);
   const bestUci = currentEval?.bestMoveUci;
-  const arrows =
-    bestUci && bestUci.length >= 4
-      ? [{ orig: bestUci.slice(0, 2), dest: bestUci.slice(2, 4), brush: "green" }]
-      : [];
 
-  const opening = detectChessOpening(activeGame.moves.slice(0, currentPly));
+  // Color-coded arrows for explored branches from the current position + Stockfish best move
+  const arrows: Array<{ orig: string; dest: string; brush: string }> = [];
+  if (bestUci && bestUci.length >= 4) {
+    arrows.push({ orig: bestUci.slice(0, 2), dest: bestUci.slice(2, 4), brush: "green" });
+  }
+  currentNode.children.slice(1).forEach((childId, i) => {
+    const child = moveTree.nodes[childId];
+    if (!child) return;
+    const brushes = ["blue", "yellow", "red"];
+    arrows.push({ orig: child.from, dest: child.to, brush: brushes[i % brushes.length] });
+  });
+
+  const pathToCurrent = useMemo(() => getPathToNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
+  const opening = detectChessOpening(toMoveRecords(pathToCurrent));
   const endgame = detectChessEndgame(displayFen);
   const winWhite = Math.max(4, Math.min(96, currentEval?.winPctWhite ?? 50));
 
@@ -212,11 +179,6 @@ function AnalysisContent() {
           })
           .join(" ")
       : "0,28 280,28";
-
-  const setPly = (p: number | null) => {
-    if (variation) setVarActivePly(p);
-    else setActivePly(p);
-  };
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
@@ -251,17 +213,9 @@ function AnalysisContent() {
           <button
             type="button"
             onClick={() => {
-              setMainGame(
-                createInitialGameState({
-                  id: `analysis-${Date.now()}`,
-                  variant: "standard",
-                  whiteName: "White",
-                  blackName: "Black",
-                })
-              );
-              setActivePly(null);
-              setVariation(null);
-              setVarActivePly(null);
+              const fresh = createMoveTreeFromMoves(INITIAL_STANDARD_FEN, []);
+              setMoveTree(fresh);
+              setCurrentNodeId(fresh.rootId);
             }}
             className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white"
           >
@@ -270,11 +224,13 @@ function AnalysisContent() {
         </div>
       </div>
 
-      {variation && (
+      {!isOnMainLine && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/40 bg-cyan-500/10 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2 font-bold text-cyan-200">
             <GitBranch className="h-4 w-4 text-cyan-300" />
-            Exploring Alternate Line (branched after ply {variation.branchPly}) — Main game is preserved!
+            Exploring Branch ({currentNode.moveNumber}
+            {currentNode.color === "w" ? "." : "..."}
+            {currentNode.san}) — Main line &amp; all branches are preserved!
           </div>
           <button
             type="button"
@@ -387,67 +343,105 @@ function AnalysisContent() {
             )}
           </div>
 
-          {/* Move List with Classifications & Alternate Branch Highlight */}
+          {/* Chess Branching Diagram — Main Line & Multi-Branch Variations */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-400">
-              <span>
-                {variation ? "Alternate Variation" : "Main Line"} (
+              <span className="inline-flex items-center gap-1.5">
+                <GitBranch className="h-3.5 w-3.5 text-cyan-300" />
+                {isOnMainLine ? "Main Line" : "Branch Line"} (
                 {analysis.isAnalyzing ? `Analyzing ${analysis.progress}%` : "Complete"})
               </span>
               {currentEval?.bestMoveSan && (
                 <span className="text-emerald-400">Best: {currentEval.bestMoveSan}</span>
               )}
             </div>
-            <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto text-xs">
-              {activeGame.moves.map((m) => {
-                const am = analysis.analyzedMoves[m.ply];
-                const meta = am ? CLASSIFICATION_META[am.classification] : null;
-                const isVarMove = Boolean(variation && m.ply > variation.branchPly);
-                return (
-                  <button
-                    key={m.ply}
-                    type="button"
-                    onClick={() => setPly(m.ply)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold ${
-                      currentPly === m.ply
-                        ? "bg-amber-400 text-slate-950"
-                        : isVarMove
-                          ? "border border-cyan-400/40 bg-cyan-500/15 text-cyan-200"
-                          : "bg-white/10 text-slate-200 hover:bg-white/20"
-                    }`}
-                  >
-                    <span>
-                      {m.color === "w" ? `${m.moveNumber}. ` : ""}
-                      {m.san}
+            <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 font-mono text-xs">
+              {treeRows.map((row) => (
+                <div
+                  key={row.id}
+                  style={{ paddingLeft: `${row.depth * 14}px` }}
+                  className="flex flex-wrap items-center gap-1"
+                >
+                  {row.isMainLine ? (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentNodeId(moveTree.rootId)}
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
+                        currentNode.id === moveTree.rootId
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-white/10 text-slate-300 hover:bg-white/20"
+                      }`}
+                    >
+                      start
+                    </button>
+                  ) : (
+                    <span className="font-black" style={{ color: row.branchColor }}>
+                      ↳
                     </span>
-                    {meta && (
-                      <span className={`rounded px-1 text-[9px] font-black ${meta.badgeClass}`}>
-                        {meta.symbol}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                  )}
+
+                  {row.nodes.map((m) => {
+                    const isOnActivePath = lineNodes.some((ln) => ln.id === m.id);
+                    const am = isOnActivePath ? analysis.analyzedMoves[m.ply] : undefined;
+                    const meta = am ? CLASSIFICATION_META[am.classification] : null;
+                    const isSelected = currentNode.id === m.id;
+                    return (
+                      <React.Fragment key={m.id}>
+                        <span className="text-slate-500">→</span>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentNodeId(m.id)}
+                          style={!isSelected && !row.isMainLine ? { color: row.branchColor } : undefined}
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold transition ${
+                            isSelected
+                              ? "bg-amber-400 text-slate-950"
+                              : "bg-white/10 text-slate-200 hover:bg-white/20"
+                          }`}
+                        >
+                          <span>
+                            {m.moveNumber}
+                            {m.color === "w" ? "." : "..."}
+                            {m.san}
+                          </span>
+                          {meta && (
+                            <span className={`rounded px-1 text-[9px] font-black ${meta.badgeClass}`}>
+                              {meta.symbol}
+                            </span>
+                          )}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
             <div className="mt-3 grid grid-cols-4 gap-1.5">
-              <button type="button" onClick={() => setPly(0)} className="flex justify-center rounded-lg bg-white/10 py-1.5">
+              <button
+                type="button"
+                onClick={() => setCurrentNodeId(moveTree.rootId)}
+                className="flex justify-center rounded-lg bg-white/10 py-1.5"
+              >
                 <ChevronFirst className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setPly(Math.max(0, currentPly - 1))}
+                onClick={() => currentNode.parentId && setCurrentNodeId(currentNode.parentId)}
                 className="flex justify-center rounded-lg bg-white/10 py-1.5"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setPly(Math.min(activeGame.moves.length, currentPly + 1))}
+                onClick={() => currentNode.children[0] && setCurrentNodeId(currentNode.children[0])}
                 className="flex justify-center rounded-lg bg-white/10 py-1.5"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
-              <button type="button" onClick={() => setPly(null)} className="flex justify-center rounded-lg bg-white/10 py-1.5">
+              <button
+                type="button"
+                onClick={() => setCurrentNodeId(getLastNodeInLine(moveTree, currentNode.id))}
+                className="flex justify-center rounded-lg bg-white/10 py-1.5"
+              >
                 <ChevronLast className="h-4 w-4" />
               </button>
             </div>
