@@ -1,0 +1,297 @@
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const users = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  username: text("username").notNull().unique(),
+  email: text("email").notNull().unique(),
+  friendCode: text("friend_code").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  preferredTheme: text("preferred_theme").default("dhoni").notNull(),
+  preferredPieceSet: text("preferred_piece_set").default("cburnett").notNull(),
+  preferredSound: text("preferred_sound").default("classic").notNull(),
+  xp: integer("xp").default(0).notNull(),
+  level: integer("level").default(1).notNull(),
+  bestMoveCount: integer("best_move_count").default(0).notNull(),
+  brilliantCount: integer("brilliant_count").default(0).notNull(),
+  greatCount: integer("great_count").default(0).notNull(),
+  inaccuracyCount: integer("inaccuracy_count").default(0).notNull(),
+  mistakeCount: integer("mistake_count").default(0).notNull(),
+  blunderCount: integer("blunder_count").default(0).notNull(),
+  accuracySum: real("accuracy_sum").default(0).notNull(),
+  accuracyGames: integer("accuracy_games").default(0).notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const ratings = pgTable("ratings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  category: text("category").notNull(), // BULLET, BLITZ, RAPID, CLASSICAL, CHESS960, PUZZLE
+  rating: integer("rating").default(1200).notNull(),
+  rd: real("rd").default(200).notNull(),
+  volatility: real("volatility").default(0.06).notNull(),
+  gamesPlayed: integer("games_played").default(0).notNull(),
+  wins: integer("wins").default(0).notNull(),
+  losses: integer("losses").default(0).notNull(),
+  draws: integer("draws").default(0).notNull(),
+});
+
+export const games = pgTable("games", {
+  id: text("id").primaryKey(),
+  whiteId: uuid("white_id").references(() => users.id),
+  blackId: uuid("black_id").references(() => users.id),
+  whiteName: text("white_name").notNull(),
+  blackName: text("black_name").notNull(),
+  variant: text("variant").default("standard").notNull(),
+  baseSeconds: integer("base_seconds").default(300).notNull(),
+  incrementSeconds: integer("increment_seconds").default(0).notNull(),
+  isRated: boolean("is_rated").default(true).notNull(),
+  status: text("status").default("WAITING").notNull(), // WAITING, LIVE, COMPLETED, ABORTED
+  result: text("result").default("*").notNull(),
+  resultReason: text("result_reason"),
+  openingEco: text("opening_eco"),
+  openingName: text("opening_name"),
+  inviteCode: text("invite_code"),
+  liveAnalysisEnabled: boolean("live_analysis_enabled").default(false).notNull(),
+  whiteAccuracy: real("white_accuracy"),
+  blackAccuracy: real("black_accuracy"),
+  whiteBestMoves: integer("white_best_moves").default(0).notNull(),
+  blackBestMoves: integer("black_best_moves").default(0).notNull(),
+  analysisJson: jsonb("analysis_json"),
+  stateJson: jsonb("state_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const tournaments = pgTable("tournaments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  format: text("format").default("SWISS").notNull(), // SWISS, ARENA, ROUND_ROBIN
+  variant: text("variant").default("standard").notNull(),
+  baseSeconds: integer("base_seconds").default(300).notNull(),
+  incrementSeconds: integer("increment_seconds").default(2).notNull(),
+  rounds: integer("rounds").default(5).notNull(),
+  status: text("status").default("UPCOMING").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const tournamentPlayers = pgTable("tournament_players", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tournamentId: uuid("tournament_id")
+    .notNull()
+    .references(() => tournaments.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id),
+  playerName: text("player_name").notNull(),
+  score: real("score").default(0).notNull(),
+  wins: integer("wins").default(0).notNull(),
+});
+
+export const friendships = pgTable("friendships", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  requesterId: uuid("requester_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  addresseeId: uuid("addressee_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  status: text("status").default("PENDING").notNull(), // PENDING, ACCEPTED, DECLINED, BLOCKED
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const friendLinks = pgTable("friend_links", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  creatorId: uuid("creator_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  code: text("code").notNull().unique(),
+  maxUses: integer("max_uses").default(25).notNull(),
+  uses: integer("uses").default(0).notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// ============================================================================
+// CHESS LAB SCHEMA
+// ============================================================================
+
+export const labModels = pgTable("lab_models", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  category: text("category").notNull(),
+  executionTier: text("execution_tier").notNull(),
+  version: text("version"),
+  isEnabled: boolean("is_enabled").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const labModelConfigs = pgTable("lab_model_configs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  modelId: text("model_id")
+    .notNull()
+    .references(() => labModels.id, { onDelete: "cascade" }),
+  configName: text("config_name").notNull(),
+  hardwareProfile: text("hardware_profile").default("cpu").notNull(),
+  settingsJson: jsonb("settings_json").notNull(),
+  isDefault: boolean("is_default").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labPositions = pgTable("lab_positions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  fen: text("fen").notNull(),
+  source: text("source").default("manual").notNull(),
+  gamePhase: text("game_phase"),
+  openingEco: text("opening_eco"),
+  openingName: text("opening_name"),
+  tagsJson: jsonb("tags_json"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labAnalyses = pgTable("lab_analyses", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  positionId: uuid("position_id").references(() => labPositions.id, { onDelete: "cascade" }),
+  fen: text("fen").notNull(),
+  modelId: text("model_id").notNull(),
+  status: text("status").notNull(),
+  selectedMoveUci: text("selected_move_uci"),
+  selectedMoveSan: text("selected_move_san"),
+  cp: integer("cp"),
+  mate: integer("mate"),
+  winPctWhite: real("win_pct_white"),
+  depth: integer("depth"),
+  nodes: integer("nodes"),
+  nps: integer("nps"),
+  latencyMs: integer("latency_ms").notNull(),
+  costUsd: real("cost_usd"),
+  outputJson: jsonb("output_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labBattles = pgTable("lab_battles", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  whiteModelId: text("white_model_id").notNull(),
+  blackModelId: text("black_model_id").notNull(),
+  initialFen: text("initial_fen").notNull(),
+  baseSeconds: integer("base_seconds").default(180).notNull(),
+  incrementSeconds: integer("increment_seconds").default(2).notNull(),
+  status: text("status").default("QUEUED").notNull(),
+  result: text("result").default("*").notNull(),
+  resultReason: text("result_reason"),
+  pgn: text("pgn"),
+  configJson: jsonb("config_json").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const labTournaments = pgTable("lab_tournaments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  format: text("format").default("ROUND_ROBIN").notNull(),
+  rounds: integer("rounds").default(3).notNull(),
+  baseSeconds: integer("base_seconds").default(180).notNull(),
+  incrementSeconds: integer("increment_seconds").default(2).notNull(),
+  status: text("status").default("UPCOMING").notNull(),
+  configJson: jsonb("config_json").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labTournamentPlayers = pgTable("lab_tournament_players", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tournamentId: uuid("tournament_id")
+    .notNull()
+    .references(() => labTournaments.id, { onDelete: "cascade" }),
+  modelId: text("model_id").notNull(),
+  displayName: text("display_name").notNull(),
+  score: real("score").default(0).notNull(),
+  wins: integer("wins").default(0).notNull(),
+  losses: integer("losses").default(0).notNull(),
+  draws: integer("draws").default(0).notNull(),
+  estimatedElo: integer("estimated_elo"),
+});
+
+export const labBenchmarks = pgTable("lab_benchmarks", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  mode: text("mode").notNull(),
+  status: text("status").default("QUEUED").notNull(),
+  configJson: jsonb("config_json").notNull(),
+  summaryJson: jsonb("summary_json"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const labBenchmarkResults = pgTable("lab_benchmark_results", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  benchmarkId: uuid("benchmark_id")
+    .notNull()
+    .references(() => labBenchmarks.id, { onDelete: "cascade" }),
+  modelId: text("model_id").notNull(),
+  fen: text("fen").notNull(),
+  selectedMoveUci: text("selected_move_uci"),
+  referenceMoveUci: text("reference_move_uci"),
+  evalRegretCp: real("eval_regret_cp"),
+  latencyMs: integer("latency_ms").notNull(),
+  costUsd: real("cost_usd"),
+  metricsJson: jsonb("metrics_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labDisagreements = pgTable("lab_disagreements", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  fen: text("fen").notNull(),
+  gamePhase: text("game_phase"),
+  category: text("category").default("GENERAL").notNull(),
+  maxEvalDeltaCp: integer("max_eval_delta_cp"),
+  modelsJson: jsonb("models_json").notNull(),
+  referenceJson: jsonb("reference_json"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labHybridConfigs = pgTable("lab_hybrid_configs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  primaryModelId: text("primary_model_id").notNull(),
+  verifierModelId: text("verifier_model_id"),
+  policyJson: jsonb("policy_json").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labProviderUsage = pgTable("lab_provider_usage", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  provider: text("provider").notNull(),
+  modelName: text("model_name").notNull(),
+  inputTokens: integer("input_tokens").default(0).notNull(),
+  outputTokens: integer("output_tokens").default(0).notNull(),
+  estimatedCostUsd: real("estimated_cost_usd").default(0).notNull(),
+  latencyMs: integer("latency_ms").default(0).notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const labReports = pgTable("lab_reports", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  title: text("title").notNull(),
+  reportType: text("report_type").notNull(),
+  payloadJson: jsonb("payload_json").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

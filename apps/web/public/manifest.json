@@ -1,0 +1,16 @@
+{
+  "name": "Chess7 — Play, Analyze & Master Chess",
+  "short_name": "Chess7",
+  "description": "Online & Offline Multiplayer Chess, All Variants, Stockfish 19 + Lichess Analysis, Chess Lab AI Research, Tactics, Openings & Signature Themes",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#FACC15",
+  "icons": [
+    {
+      "src": "/images/chess7-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

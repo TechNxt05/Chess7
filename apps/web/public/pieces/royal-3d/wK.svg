@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="g-w-K" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#fffbeb" />
+      <stop offset="55%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <radialGradient id="base-w-K" cx="45%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#fffbeb" />
+      <stop offset="70%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </radialGradient>
+    <filter id="shadow-w-K" x="-20%" y="-10%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
+  <g filter="url(#shadow-w-K)">
+    <!-- 3D Pedestal Base -->
+    <ellipse cx="50" cy="87" rx="30" ry="7" fill="#b45309" stroke="#78350f" stroke-width="1.6"/>
+    <path d="M22 83 C22 77, 78 77, 78 83 L75 88 C75 92, 25 92, 25 88 Z" fill="url(#base-w-K)" stroke="#78350f" stroke-width="1.4"/>
+    <ellipse cx="50" cy="79" rx="26" ry="5" fill="#fef08a" fill-opacity="0.35" stroke="#78350f" stroke-width="1.2"/>
+    
+    <path d="M35 78 L39 45 C39 38, 61 38, 61 45 L65 78 Z" fill="url(#g-w-K)" stroke="#78350f" stroke-width="1.8"/>
+    <path d="M37 52 L63 52" stroke="#fef08a" stroke-width="2" opacity="0.7"/>
+    <circle cx="50" cy="34" r="10" fill="url(#g-w-K)" stroke="#78350f" stroke-width="1.8"/>
+    <path d="M36 27 L41 16 L50 22 L59 16 L64 27 Z" fill="#fef08a" stroke="#78350f" stroke-width="1.6"/>
+    <path d="M50 7 L50 17 M45 12 L55 12" stroke="#fef08a" stroke-width="2.6" stroke-linecap="round"/>
+  
+  </g>
+</svg>

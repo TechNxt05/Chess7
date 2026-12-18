@@ -1,0 +1,35 @@
+{
+  "name": "@chess7/api",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/index.ts",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "db:push": "drizzle-kit push"
+  },
+  "dependencies": {
+    "@chess7/ai-orchestrator": "workspace:*",
+    "@chess7/benchmarking": "workspace:*",
+    "@chess7/chess-engine": "workspace:*",
+    "@chess7/decision-models": "workspace:*",
+    "@chess7/evaluation": "workspace:*",
+    "@chess7/shared-types": "workspace:*",
+    "@fastify/cors": "^10.0.1",
+    "chess.js": "^1.4.0",
+    "drizzle-orm": "^0.38.3",
+    "fastify": "^5.2.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.7",
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "drizzle-kit": "^0.30.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

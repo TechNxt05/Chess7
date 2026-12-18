@@ -1,0 +1,9 @@
+node_modules
+.next
+dist
+.env
+.env.local
+*.tsbuildinfo
+android/.gradle
+android/app/build
+DEPLOYMENT_GUIDE.local.md

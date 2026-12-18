@@ -1,0 +1,188 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { Chessground } from "chessground";
+import type { Api } from "chessground/api";
+import type { Config } from "chessground/config";
+import type { Key } from "chessground/types";
+import type { DrawShape } from "chessground/draw";
+import { useChess7Theme } from "./ThemeContext";
+
+interface Chess7BoardProps {
+  fen: string;
+  orientation?: "white" | "black";
+  turnColor?: "white" | "black";
+  movableColor?: "white" | "black" | "both" | "none";
+  dests?: Map<string, string[]>;
+  lastMove?: [string, string] | null;
+  checkColor?: "white" | "black" | false;
+  arrows?: Array<{ orig: string; dest: string; brush?: string }>;
+  onMove?: (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => void;
+  premovable?: boolean;
+}
+
+export function Chess7Board({
+  fen,
+  orientation = "white",
+  turnColor = "white",
+  movableColor = "both",
+  dests,
+  lastMove = null,
+  checkColor = false,
+  arrows = [],
+  onMove,
+  premovable = true,
+}: Chess7BoardProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const apiRef = useRef<Api | null>(null);
+  const { theme, pieceFilter, pieceStyleId } = useChess7Theme();
+  const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const cg = Chessground(containerRef.current, {
+      fen,
+      orientation,
+      turnColor,
+      coordinates: true,
+      premovable: { enabled: premovable },
+      draggable: { enabled: true, showGhost: true },
+      highlight: { lastMove: true, check: true },
+      movable: {
+        free: !dests,
+        color: movableColor === "none" ? undefined : movableColor,
+        dests: dests as Map<Key, Key[]> | undefined,
+        showDests: true,
+        events: {
+          after: (orig, dest) => {
+            const rank = dest[1];
+            const piece = cg.state.pieces.get(dest as Key);
+            if (piece?.role === "pawn" && (rank === "8" || rank === "1")) {
+              setPendingPromo({ from: orig, to: dest });
+              return;
+            }
+            onMoveRef.current?.(orig, dest);
+          },
+        },
+      },
+    });
+    apiRef.current = cg;
+    return () => {
+      cg.destroy();
+      apiRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const cg = apiRef.current;
+    if (!cg) return;
+    const shapes: DrawShape[] = arrows.map((a) => ({
+      orig: a.orig as Key,
+      dest: a.dest as Key,
+      brush: a.brush || "green",
+    }));
+    const cfg: Config = {
+      fen,
+      orientation,
+      turnColor,
+      check: checkColor === false ? false : checkColor,
+      lastMove: lastMove ? [lastMove[0] as Key, lastMove[1] as Key] : undefined,
+      premovable: { enabled: premovable },
+      movable: {
+        free: !dests,
+        color: movableColor === "none" ? undefined : movableColor,
+        dests: dests as Map<Key, Key[]> | undefined,
+        showDests: true,
+      },
+      drawable: { autoShapes: shapes },
+    };
+    cg.set(cfg);
+    if (premovable && movableColor !== "none" && turnColor === movableColor) {
+      cg.playPremove();
+    }
+  }, [fen, orientation, turnColor, movableColor, dests, lastMove, checkColor, arrows, premovable]);
+
+  const svgUrl = `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges">${Array.from(
+      { length: 64 }
+    )
+      .map((_, idx) => {
+        const x = idx % 8;
+        const y = Math.floor(idx / 8);
+        const isLight = (x + y) % 2 === 0;
+        return `<rect x="${x}" y="${y}" width="1" height="1" fill="${isLight ? theme.lightSq : theme.darkSq}"/>`;
+      })
+      .join("")}</svg>`
+  )}`;
+
+  return (
+    <div className="relative mx-auto w-full max-w-[480px] select-none">
+      <style>{`
+        .chess7-cg-wrap cg-board {
+          background-image: url("${svgUrl}") !important;
+          background-size: 100% 100% !important;
+        }
+        .chess7-cg-wrap cg-board square.last-move {
+          background-color: ${theme.highlightLast} !important;
+        }
+        .chess7-cg-wrap piece {
+          filter: ${pieceFilter};
+        }
+        .chess7-cg-wrap coords {
+          color: ${theme.coordColor} !important;
+          font-weight: 700;
+        }
+        ${
+          pieceStyleId === "royal_3d"
+            ? `
+          .chess7-cg-wrap piece.king.white { background-image: url("/pieces/royal-3d/wK.svg") !important; }
+          .chess7-cg-wrap piece.queen.white { background-image: url("/pieces/royal-3d/wQ.svg") !important; }
+          .chess7-cg-wrap piece.rook.white { background-image: url("/pieces/royal-3d/wR.svg") !important; }
+          .chess7-cg-wrap piece.bishop.white { background-image: url("/pieces/royal-3d/wB.svg") !important; }
+          .chess7-cg-wrap piece.knight.white { background-image: url("/pieces/royal-3d/wN.svg") !important; }
+          .chess7-cg-wrap piece.pawn.white { background-image: url("/pieces/royal-3d/wP.svg") !important; }
+          .chess7-cg-wrap piece.king.black { background-image: url("/pieces/royal-3d/bK.svg") !important; }
+          .chess7-cg-wrap piece.queen.black { background-image: url("/pieces/royal-3d/bQ.svg") !important; }
+          .chess7-cg-wrap piece.rook.black { background-image: url("/pieces/royal-3d/bR.svg") !important; }
+          .chess7-cg-wrap piece.bishop.black { background-image: url("/pieces/royal-3d/bB.svg") !important; }
+          .chess7-cg-wrap piece.knight.black { background-image: url("/pieces/royal-3d/bN.svg") !important; }
+          .chess7-cg-wrap piece.pawn.black { background-image: url("/pieces/royal-3d/bP.svg") !important; }
+        `
+            : ""
+        }
+      `}</style>
+
+      <div
+        className={`chess7-cg-wrap relative aspect-square w-full overflow-hidden rounded-2xl ${theme.borderClass}`}
+      >
+        {theme.watermark && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-7xl font-black tracking-tighter text-white/[0.08]">
+            {theme.watermark}
+          </div>
+        )}
+        <div ref={containerRef} className="h-full w-full" />
+      </div>
+
+      {pendingPromo && (
+        <div className="mt-2 flex items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-slate-900 p-2 text-white shadow-lg">
+          <span className="text-xs font-bold text-amber-300">Promote:</span>
+          {(["q", "r", "b", "n"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => {
+                onMoveRef.current?.(pendingPromo.from, pendingPromo.to, p);
+                setPendingPromo(null);
+              }}
+              className="rounded-lg bg-white/10 px-3 py-1 text-sm font-black uppercase hover:bg-white/25"
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,368 @@
+export type BotTier = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "MASTER" | "LEGENDS";
+export type BotStyle = "BALANCED" | "AGGRESSIVE" | "SOLID" | "GAMBIT" | "ENDGAME";
+
+export interface Chess7Bot {
+  id: string;
+  name: string;
+  elo: number;
+  tier: BotTier;
+  style: BotStyle;
+  avatar: string;
+  skill: number; // 0..20 fallback
+  thinkMs: number;
+  bio: string;
+  openingBook: string[][]; // UCI move sequences
+  quotes: {
+    start: string;
+    capture: string;
+    check: string;
+    win: string;
+    lose: string;
+  };
+}
+
+export const BOT_TIER_META: Record<BotTier, { label: string; badgeClass: string }> = {
+  BEGINNER: { label: "Beginner (250–700)", badgeClass: "bg-emerald-500/20 text-emerald-300" },
+  INTERMEDIATE: { label: "Intermediate (850–1300)", badgeClass: "bg-cyan-500/20 text-cyan-300" },
+  ADVANCED: { label: "Advanced (1450–1900)", badgeClass: "bg-amber-500/20 text-amber-300" },
+  MASTER: { label: "Master (2050–2500)", badgeClass: "bg-purple-500/20 text-purple-300" },
+  LEGENDS: { label: "Legends (2800–3200)", badgeClass: "bg-rose-500/20 text-rose-300" },
+};
+
+export const CHESS7_BOTS: Chess7Bot[] = [
+  // BEGINNER
+  {
+    id: "pappu-pawn",
+    name: "Pappu Pawn",
+    elo: 250,
+    tier: "BEGINNER",
+    style: "BALANCED",
+    avatar: "🐣",
+    skill: 0,
+    thinkMs: 120,
+    bio: "Just learned how the knight moves. Loves pushing edge pawns.",
+    openingBook: [["a2a3"], ["h2h3"], ["e2e4", "e7e5", "a2a3"]],
+    quotes: {
+      start: "Hi! Please go easy on my pawns!",
+      capture: "Ooh, I took a piece!",
+      check: "Check! Wait, is that good?",
+      win: "Whoa, I actually won?!",
+      lose: "Good game! I'll guard my queen next time.",
+    },
+  },
+  {
+    id: "blunder-buddy",
+    name: "Blunder Buddy",
+    elo: 400,
+    tier: "BEGINNER",
+    style: "AGGRESSIVE",
+    avatar: "🤪",
+    skill: 1,
+    thinkMs: 130,
+    bio: "Brings the queen out early and forgets about defense.",
+    openingBook: [["e2e4", "e7e5", "d1h5"], ["e2e4", "c7c5", "d1h5"]],
+    quotes: {
+      start: "Watch out, my queen is ready to fly!",
+      capture: "Yoink! Free piece?",
+      check: "Check! Running out of squares?",
+      win: "Haha, reckless attack worked!",
+      lose: "Oops, left my queen hanging again...",
+    },
+  },
+  {
+    id: "scholar-kid",
+    name: "Scholar Kid",
+    elo: 550,
+    tier: "BEGINNER",
+    style: "GAMBIT",
+    avatar: "🎒",
+    skill: 2,
+    thinkMs: 140,
+    bio: "Always tries Scholar's Mate and sneaky bishop traps.",
+    openingBook: [["e2e4", "e7e5", "f1c4", "b8c6", "d1h5"]],
+    quotes: {
+      start: "Do you know how to stop f7?",
+      capture: "Gotcha!",
+      check: "Check! Did you see that coming?",
+      win: "Scholar's tricks never get old!",
+      lose: "Nice defense! You stopped my trap.",
+    },
+  },
+  {
+    id: "knight-hopper",
+    name: "Knight Hopper",
+    elo: 700,
+    tier: "BEGINNER",
+    style: "BALANCED",
+    avatar: "🐴",
+    skill: 3,
+    thinkMs: 160,
+    bio: "Loves knights and simple 1-move forks.",
+    openingBook: [["g1f3", "d7d5", "b1c3"]],
+    quotes: {
+      start: "Watch out for my jumping knights!",
+      capture: "Snatched it!",
+      check: "Knight check!",
+      win: "Forks win games!",
+      lose: "Well played! My knights got trapped.",
+    },
+  },
+
+  // INTERMEDIATE
+  {
+    id: "london-builder",
+    name: "London Builder",
+    elo: 850,
+    tier: "INTERMEDIATE",
+    style: "SOLID",
+    avatar: "🧱",
+    skill: 4,
+    thinkMs: 180,
+    bio: "Plays the London System every game with a rock-solid pyramid.",
+    openingBook: [["d2d4", "d7d5", "c1f4", "g8f6", "e2e3", "e7e6", "g1f3"]],
+    quotes: {
+      start: "Solid structure wins in the long run.",
+      capture: "Clean trade.",
+      check: "Calculated check.",
+      win: "The pyramid held strong!",
+      lose: "Impressive breakthrough against my setup.",
+    },
+  },
+  {
+    id: "gambit-trickster",
+    name: "Gambit Trickster",
+    elo: 1000,
+    tier: "INTERMEDIATE",
+    style: "GAMBIT",
+    avatar: "🎭",
+    skill: 5,
+    thinkMs: 200,
+    bio: "Sacrifices pawns for wild open files and early tactics.",
+    openingBook: [
+      ["e2e4", "e7e5", "f2f4"],
+      ["e2e4", "e7e5", "g1f3", "g8f6", "f3e5", "b8c6"],
+    ],
+    quotes: {
+      start: "Who needs pawns when you have initiative?",
+      capture: "Everything is falling apart for you!",
+      check: "Check! Feel the pressure!",
+      win: "Never accept a trickster's gambit!",
+      lose: "You refuted my gambit cleanly!",
+    },
+  },
+  {
+    id: "fork-hunter",
+    name: "Fork Hunter",
+    elo: 1150,
+    tier: "INTERMEDIATE",
+    style: "AGGRESSIVE",
+    avatar: "🔱",
+    skill: 6,
+    thinkMs: 220,
+    bio: "Constantly sets up pins, skewers, and double attacks.",
+    openingBook: [["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"]],
+    quotes: {
+      start: "Keep your pieces defended—I'm hunting forks.",
+      capture: "Tactical precision!",
+      check: "Check! Is anything else hanging?",
+      win: "Tactics decide everything!",
+      lose: "Zero loose pieces—great awareness!",
+    },
+  },
+  {
+    id: "club-grinder",
+    name: "Club Grinder",
+    elo: 1300,
+    tier: "INTERMEDIATE",
+    style: "SOLID",
+    avatar: "♟️",
+    skill: 8,
+    thinkMs: 240,
+    bio: "Patient club player who punishes overextension.",
+    openingBook: [["d2d4", "g8f6", "c2c4", "e7e6", "g1f3"]],
+    quotes: {
+      start: "Let's play a disciplined, classical game.",
+      capture: "Winning a clean pawn.",
+      check: "Check.",
+      win: "Patience pays off.",
+      lose: "Strong game! You outcalculated me.",
+    },
+  },
+
+  // ADVANCED
+  {
+    id: "captain-cool",
+    name: "Captain Cool #7",
+    elo: 1500,
+    tier: "ADVANCED",
+    style: "ENDGAME",
+    avatar: "🚁",
+    skill: 10,
+    thinkMs: 280,
+    bio: "Dhoni-inspired #7 finisher. Stays calm under pressure and crushes endgames.",
+    openingBook: [["e2e4", "c7c6", "d2d4", "d7d5", "b1c3"]],
+    quotes: {
+      start: "Stay calm. Take it deep into the endgame.",
+      capture: "Clinical finish.",
+      check: "Pressure is on!",
+      win: "Finished in style!",
+      lose: "Top knock! You handled the pressure well.",
+    },
+  },
+  {
+    id: "22-yards",
+    name: "22-Yards Attacker",
+    elo: 1650,
+    tier: "ADVANCED",
+    style: "AGGRESSIVE",
+    avatar: "🏏",
+    skill: 12,
+    thinkMs: 300,
+    bio: "Strikes hard on the kingside with sharp attacking lines.",
+    openingBook: [["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"]],
+    quotes: {
+      start: "Front-foot attacking chess from move one!",
+      capture: "Smashed through the defense!",
+      check: "Bouncer check!",
+      win: "Clean bowled!",
+      lose: "What a counter-attack!",
+    },
+  },
+  {
+    id: "sicilian-dragon",
+    name: "Sicilian Dragon",
+    elo: 1800,
+    tier: "ADVANCED",
+    style: "GAMBIT",
+    avatar: "🐉",
+    skill: 13,
+    thinkMs: 320,
+    bio: "Fianchettoes the dark-squared bishop and launches opposite-side storms.",
+    openingBook: [["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "g7g6"]],
+    quotes: {
+      start: "Ready for an opposite-side castling race?",
+      capture: "The Dragon breathes fire!",
+      check: "Diagonal check!",
+      win: "c-file and g7 bishop crushed it!",
+      lose: "You survived the Dragon attack!",
+    },
+  },
+  {
+    id: "endgame-prof",
+    name: "Endgame Professor",
+    elo: 1900,
+    tier: "ADVANCED",
+    style: "ENDGAME",
+    avatar: "🎓",
+    skill: 14,
+    thinkMs: 340,
+    bio: "Trades queens early and converts tiny pawn advantages.",
+    openingBook: [["d2d4", "d7d5", "c2c4", "e7e6", "g1f3", "g8f6"]],
+    quotes: {
+      start: "Every endgame is a study in precision.",
+      capture: "Simplifying into a winning ending.",
+      check: "Opposition secured.",
+      win: "Lucena & opposition never lie.",
+      lose: "Flawless endgame technique from you!",
+    },
+  },
+
+  // MASTER
+  {
+    id: "tactical-beast",
+    name: "Tactical Beast",
+    elo: 2050,
+    tier: "MASTER",
+    style: "AGGRESSIVE",
+    avatar: "🦁",
+    skill: 16,
+    thinkMs: 380,
+    bio: "Spots 5-move combinations and punishing sacrifices.",
+    openingBook: [["e2e4", "c7c5", "g1f3", "b8c6", "d2d4"]],
+    quotes: {
+      start: "One slip and the tactics will decide it.",
+      capture: "Calculated.",
+      check: "Check — do you see the follow-up?",
+      win: "Out-calculated!",
+      lose: "Incredible defensive calculation!",
+    },
+  },
+  {
+    id: "positional-squeeze",
+    name: "Positional Squeeze",
+    elo: 2250,
+    tier: "MASTER",
+    style: "SOLID",
+    avatar: "🐍",
+    skill: 17,
+    thinkMs: 420,
+    bio: "Restricts every piece until you run out of moves.",
+    openingBook: [["c2c4", "e7e5", "b1c3", "g8f6", "g2g3"]],
+    quotes: {
+      start: "Space and outposts will slowly decide this.",
+      capture: "The bind tightens.",
+      check: "Clinical.",
+      win: "Total positional domination.",
+      lose: "Brilliant dynamic counterplay!",
+    },
+  },
+  {
+    id: "blitz-demon",
+    name: "Blitz Demon",
+    elo: 2500,
+    tier: "MASTER",
+    style: "GAMBIT",
+    avatar: "⚡",
+    skill: 18,
+    thinkMs: 450,
+    bio: "Plays razor-sharp IM/GM complications at lightning speed.",
+    openingBook: [["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "g8f6"]],
+    quotes: {
+      start: "Keep up if you can!",
+      capture: "Too fast!",
+      check: "Check!",
+      win: "Complications favored me!",
+      lose: "GM-level accuracy! Respect.",
+    },
+  },
+
+  // LEGENDS
+  {
+    id: "cosmic-ai",
+    name: "Cosmic AI",
+    elo: 2800,
+    tier: "LEGENDS",
+    style: "BALANCED",
+    avatar: "🌌",
+    skill: 19,
+    thinkMs: 520,
+    bio: "Super-GM strength with deep NNUE positional understanding.",
+    openingBook: [["d2d4", "g8f6", "c2c4", "g7g6", "b1c3"]],
+    quotes: {
+      start: "Initiating deep neural evaluation.",
+      capture: "Advantage converted.",
+      check: "Check.",
+      win: "Optimal trajectory achieved.",
+      lose: "Remarkable! You defeated Cosmic AI.",
+    },
+  },
+  {
+    id: "stockfish-gm",
+    name: "Stockfish 19 GM",
+    elo: 3200,
+    tier: "LEGENDS",
+    style: "BALANCED",
+    avatar: "👑",
+    skill: 20,
+    thinkMs: 650,
+    bio: "Full-strength Stockfish 19 NNUE. The ultimate boss.",
+    openingBook: [],
+    quotes: {
+      start: "Full-strength Stockfish 19 ready. Good luck.",
+      capture: "Material advantage.",
+      check: "Check.",
+      win: "Engine precision.",
+      lose: "Historic victory against Stockfish 19!",
+    },
+  },
+];

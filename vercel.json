@@ -1,0 +1,5 @@
+{
+  "buildCommand": "cd ../.. && pnpm --filter @chess7/chess-engine build && pnpm --filter @chess7/web build",
+  "outputDirectory": ".next",
+  "framework": "nextjs"
+}

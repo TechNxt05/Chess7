@@ -1,0 +1,79 @@
+﻿[
+    {
+        "id":  "dhoni",
+        "name":  "MS Dhoni",
+        "commonsFile":  "File:MS_Dhoni_in_2011.jpg",
+        "license":  "CC BY 3.0",
+        "artist":  "Bollywood Hungama"
+    },
+    {
+        "id":  "anand",
+        "name":  "Viswanathan Anand",
+        "commonsFile":  "File:Viswanathan_Anand_(2016).jpeg",
+        "license":  "CC BY 2.0",
+        "artist":  "Wolfgang Jekel"
+    },
+    {
+        "id":  "tal",
+        "name":  "Mikhail Tal",
+        "commonsFile":  "File:Mikhail_Tal_1982.jpg",
+        "license":  "CC BY-SA 3.0 nl",
+        "artist":  "Croes, Rob C. for Anefo"
+    },
+    {
+        "id":  "polgar",
+        "name":  "Judit Polgar",
+        "commonsFile":  "File:Judit_Polgar_(cropped).jpg",
+        "license":  "CC BY-SA 3.0",
+        "artist":  "Stefan64"
+    },
+    {
+        "id":  "carlsen",
+        "name":  "Magnus Carlsen",
+        "commonsFile":  "File:Magnus_Carlsen_in_2023.jpg",
+        "license":  "CC BY-SA 2.0",
+        "artist":  "Frans Peeters"
+    },
+    {
+        "id":  "fischer",
+        "name":  "Bobby Fischer",
+        "commonsFile":  "File:Bobby_Fischer_1972.jpg",
+        "license":  "CC0",
+        "artist":  "Bert Verhoeff for Anefo"
+    },
+    {
+        "id":  "kasparov",
+        "name":  "Garry Kasparov",
+        "commonsFile":  "File:Garry_Kasparov_European_Union_2023_(cropped).jpg",
+        "license":  "CC BY 4.0",
+        "artist":  "Lukasz Kobus"
+    },
+    {
+        "id":  "humpy",
+        "name":  "Koneru Humpy",
+        "commonsFile":  "File:HumpyKoneru.jpg",
+        "license":  "CC BY-SA 3.0",
+        "artist":  "Seshudak"
+    },
+    {
+        "id":  "gukesh",
+        "name":  "Gukesh Dommaraju",
+        "commonsFile":  "File:Gukesh_in_2025.jpg",
+        "license":  "CC BY-SA 2.0",
+        "artist":  "Frans Peeters"
+    },
+    {
+        "id":  "pragg",
+        "name":  "R. Praggnanandhaa",
+        "commonsFile":  "File:Rameshbabu_Praggnanandhaa_in_2023_(52638384919).jpg",
+        "license":  "CC BY-SA 2.0",
+        "artist":  "Frans Peeters from Roosendaal, The Netherlands"
+    },
+    {
+        "id":  "vaishali",
+        "name":  "R. Vaishali",
+        "commonsFile":  "File:Vaishali_in_2025.jpg",
+        "license":  "CC BY-SA 2.0",
+        "artist":  "Frans Peeters"
+    }
+]

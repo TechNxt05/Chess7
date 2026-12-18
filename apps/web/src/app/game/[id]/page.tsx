@@ -1,0 +1,480 @@
+"use client";
+
+import React, { use, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
+import { QRCodeSVG } from "qrcode.react";
+import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Undo2, X } from "lucide-react";
+import { useAuth } from "@/components/AuthContext";
+import { Chess7Board } from "@/components/Chess7Board";
+import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
+import { useChess7Theme } from "@/components/ThemeContext";
+import { apiFetch } from "@/lib/api";
+import { useChessAnalysis, type AnalysisEngineMode } from "@/lib/chessAnalysis";
+import { getChess7Socket } from "@/lib/socket";
+import { playChessSound } from "@/lib/sound";
+
+export default function LiveGamePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const search = useSearchParams();
+  const colorParam = search.get("color");
+  const spectateParam = search.get("spectate") === "1";
+  const { user } = useAuth();
+  const { soundPack } = useChess7Theme();
+
+  const [role, setRole] = useState<"w" | "b" | "spectator">(
+    spectateParam ? "spectator" : colorParam === "b" ? "b" : "w"
+  );
+  const [flipped, setFlipped] = useState(false);
+  const [game, setGame] = useState<Chess7GameState | null>(null);
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [spectatorCount, setSpectatorCount] = useState(0);
+  const [whiteMs, setWhiteMs] = useState(300_000);
+  const [blackMs, setBlackMs] = useState(300_000);
+  const [chat, setChat] = useState<Array<{ id: string; sender: string; text: string }>>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [drawOfferedBy, setDrawOfferedBy] = useState<"w" | "b" | null>(null);
+  const [takebackRequestedBy, setTakebackRequestedBy] = useState<"w" | "b" | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+
+  // Live Analysis state
+  const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
+  const [showBestArrow, setShowBestArrow] = useState(true);
+  const [savedAnalysis, setSavedAnalysis] = useState(false);
+
+  useEffect(() => {
+    void apiFetch<{
+      state: Chess7GameState;
+      chat?: Array<{ id: string; sender: string; text: string }>;
+      inviteCode?: string | null;
+      spectatorCount?: number;
+    }>(`/api/games/${id}`)
+      .then((res) => {
+        setGame(res.state);
+        setWhiteMs(res.state.whiteTimeMs);
+        setBlackMs(res.state.blackTimeMs);
+        setChat(res.chat ?? []);
+        setInviteCode(res.inviteCode ?? null);
+        setSpectatorCount(res.spectatorCount ?? 0);
+      })
+      .catch(() => {});
+
+    const socket = getChess7Socket();
+    if (!socket.connected) socket.connect();
+    const playerName =
+      user?.username || (colorParam === "b" ? "Player Black" : "Player White");
+    socket.emit("game:join", {
+      gameId: id,
+      playerName,
+      userId: user?.id,
+      spectate: spectateParam,
+    });
+
+    const onRole = ({ role: r }: { role: "w" | "b" | "spectator" }) => {
+      setRole(r);
+    };
+    const onSpectators = ({ count }: { count: number }) => {
+      setSpectatorCount(count);
+    };
+    const onState = ({ state }: { state: Chess7GameState }) => {
+      setGame(state);
+      setWhiteMs(state.whiteTimeMs);
+      setBlackMs(state.blackTimeMs);
+      setDrawOfferedBy(null);
+      playChessSound(state.isCheckmate ? "checkmate" : state.inCheck ? "check" : "move", soundPack);
+    };
+    const onChat = (msg: { id: string; sender: string; text: string }) => {
+      setChat((prev) => [...prev, msg]);
+    };
+    const onDrawOffer = ({ from }: { from: "w" | "b" }) => setDrawOfferedBy(from);
+    const onTakebackReq = ({ from }: { from: "w" | "b" }) => setTakebackRequestedBy(from);
+    const onTakebackRes = () => setTakebackRequestedBy(null);
+
+    socket.on("game:role", onRole);
+    socket.on("game:spectator_count", onSpectators);
+    socket.on("game:state", onState);
+    socket.on("game:chat_message", onChat);
+    socket.on("game:draw_offered", onDrawOffer);
+    socket.on("game:takeback_requested", onTakebackReq);
+    socket.on("game:takeback_resolved", onTakebackRes);
+
+    return () => {
+      socket.off("game:role", onRole);
+      socket.off("game:spectator_count", onSpectators);
+      socket.off("game:state", onState);
+      socket.off("game:chat_message", onChat);
+      socket.off("game:draw_offered", onDrawOffer);
+      socket.off("game:takeback_requested", onTakebackReq);
+      socket.off("game:takeback_resolved", onTakebackRes);
+    };
+  }, [id, colorParam, spectateParam, user?.id, user?.username, soundPack]);
+
+  useEffect(() => {
+    if (!game || game.status !== "LIVE" || game.moves.length === 0) return;
+    const timer = setInterval(() => {
+      if (game.turn === "w") {
+        setWhiteMs((p) => Math.max(0, p - 1000));
+      } else {
+        setBlackMs((p) => Math.max(0, p - 1000));
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [game]);
+
+  const analysisUnlocked = Boolean(
+    game && (game.liveAnalysisEnabled || game.status === "COMPLETED")
+  );
+  const analysis = useChessAnalysis(
+    game?.moves ?? [],
+    11,
+    engineMode,
+    analysisUnlocked
+  );
+
+  const curPly = game?.moves.length ?? 0;
+  const curEval = analysis.evalsByPly[curPly] ?? analysis.evalsByPly[0];
+
+  useEffect(() => {
+    if (
+      savedAnalysis ||
+      !game ||
+      game.status !== "COMPLETED" ||
+      game.moves.length === 0 ||
+      analysis.progress < 100 ||
+      analysis.isAnalyzing
+    ) {
+      return;
+    }
+    setSavedAnalysis(true);
+    void apiFetch(`/api/games/${id}/analysis`, {
+      method: "POST",
+      body: JSON.stringify({
+        whiteAccuracy: analysis.whiteAccuracy,
+        blackAccuracy: analysis.blackAccuracy,
+        whiteCounts: analysis.countsWhite,
+        blackCounts: analysis.countsBlack,
+      }),
+    }).catch(() => {});
+  }, [savedAnalysis, game, id, analysis.progress, analysis.isAnalyzing, analysis.whiteAccuracy, analysis.blackAccuracy, analysis.countsWhite, analysis.countsBlack]);
+
+  const bestArrows = useMemo(() => {
+    if (!analysisUnlocked || !showBestArrow || !curEval?.bestMoveUci) return [];
+    const uci = curEval.bestMoveUci;
+    if (uci.length < 4) return [];
+    return [{ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush: "green" }];
+  }, [analysisUnlocked, showBestArrow, curEval?.bestMoveUci]);
+
+  if (!game) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center text-sm text-slate-400">
+        Connecting to Chess7 Game Room...
+      </div>
+    );
+  }
+
+  const fmt = (ms: number) => {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  };
+
+  const baseOrientation: "white" | "black" = role === "b" ? "black" : "white";
+  const orientation: "white" | "black" = flipped
+    ? baseOrientation === "white"
+      ? "black"
+      : "white"
+    : baseOrientation;
+
+  const isSpectator = role === "spectator";
+  const dests = isSpectator ? new Map() : getLegalDestsMap(game.variant, game.fen);
+  const socket = getChess7Socket();
+  const oppInviteUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/game/${id}?color=${role === "w" ? "b" : "w"}`
+      : "";
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+      {game.status === "WAITING" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-xs">
+          <div className="space-y-0.5">
+            <span className="font-bold text-amber-200">
+              Waiting for opponent to join...
+              {inviteCode && (
+                <span className="ml-2 rounded-lg bg-amber-400 px-2 py-0.5 font-mono font-black text-slate-950">
+                  Room: {inviteCode}
+                </span>
+              )}
+            </span>
+            <p className="text-[11px] text-amber-100/80">
+              Live Analysis: {game.liveAnalysisEnabled ? "ON (Shown to both players)" : "OFF (Fair Play)"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(oppInviteUrl);
+                setCopiedInvite(true);
+                setTimeout(() => setCopiedInvite(false), 2000);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 font-black text-slate-950"
+            >
+              <Copy className="h-3.5 w-3.5" /> {copiedInvite ? "Link Copied!" : "Copy Invite Link"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQr(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-300/40 bg-slate-950/60 px-3 py-1.5 font-bold text-amber-200"
+            >
+              <QrCode className="h-3.5 w-3.5" /> QR
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-3 lg:col-span-7">
+          <div className="mx-auto flex max-w-[520px] items-center justify-between rounded-xl bg-white/5 px-4 py-2 text-sm font-bold">
+            <span>{orientation === "white" ? game.blackName : game.whiteName}</span>
+            <span className="font-mono text-lg text-amber-300">
+              {fmt(orientation === "white" ? blackMs : whiteMs)}
+            </span>
+          </div>
+
+          <div className="mx-auto flex max-w-[520px] items-stretch justify-center gap-2">
+            {analysisUnlocked && <AdvantageBar evalPos={curEval} orientation={orientation} />}
+            <div className="flex-1">
+              <Chess7Board
+                fen={game.fen}
+                orientation={orientation}
+                turnColor={game.turn === "w" ? "white" : "black"}
+                movableColor={
+                  isSpectator || game.status !== "LIVE"
+                    ? "none"
+                    : role === "w"
+                      ? "white"
+                      : "black"
+                }
+                premovable={!isSpectator}
+                dests={dests}
+                arrows={bestArrows}
+                lastMove={
+                  game.moves.length > 0
+                    ? [game.moves[game.moves.length - 1].from, game.moves[game.moves.length - 1].to]
+                    : null
+                }
+                checkColor={game.inCheck ? (game.turn === "w" ? "white" : "black") : false}
+                onMove={(from, to, promotion) => {
+                  if (isSpectator) return;
+                  socket.emit("game:move", { gameId: id, from, to, promotion });
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="mx-auto flex max-w-[520px] items-center justify-between rounded-xl bg-white/5 px-4 py-2 text-sm font-bold">
+            <span>{orientation === "white" ? game.whiteName : game.blackName}</span>
+            <span className="font-mono text-lg text-amber-300">
+              {fmt(orientation === "white" ? whiteMs : blackMs)}
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:col-span-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold uppercase text-amber-300">
+              {game.variant} • {Math.floor(game.baseSeconds / 60)}+{game.incrementSeconds}
+            </span>
+            <div className="flex items-center gap-2">
+              {isSpectator && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-black text-purple-200">
+                  <Eye className="h-3 w-3" /> Spectating
+                </span>
+              )}
+              {spectatorCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                  <Eye className="h-3 w-3" /> {spectatorCount}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setFlipped((f) => !f)}
+                title="Flip board"
+                className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:text-white"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5" />
+              </button>
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold">
+                {game.status}
+              </span>
+            </div>
+          </div>
+
+          {/* Live Analysis (Unlocked for BOTH players if liveAnalysisEnabled, or after game ends) */}
+          <LiveAnalysisPanel
+            analysis={analysis}
+            currentPly={curPly}
+            locked={!analysisUnlocked}
+            engineMode={engineMode}
+            onEngineModeChange={setEngineMode}
+            showBestArrow={showBestArrow}
+            onToggleBestArrow={() => setShowBestArrow((s) => !s)}
+          />
+
+          {game.openingName && (
+            <div className="rounded-xl bg-blue-500/15 px-3 py-1.5 text-xs font-bold text-blue-200">
+              📖 {game.openingEco}: {game.openingName}
+            </div>
+          )}
+
+          {game.status === "COMPLETED" && (
+            <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-3 text-center">
+              <div className="text-2xl font-black text-amber-300">{game.result}</div>
+              <div className="text-xs font-bold text-emerald-200">{game.resultReason}</div>
+              <Link
+                href={`/analysis?pgn=${encodeURIComponent(game.pgn)}`}
+                className="mt-2 inline-block rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
+              >
+                Full Stockfish Analysis →
+              </Link>
+            </div>
+          )}
+
+          {!isSpectator && drawOfferedBy && drawOfferedBy !== role && game.status === "LIVE" && (
+            <div className="flex items-center justify-between rounded-xl bg-blue-500/20 px-3 py-2 text-xs">
+              <span className="font-bold text-blue-200">Opponent offered a draw</span>
+              <button
+                type="button"
+                onClick={() => socket.emit("game:draw_accept", { gameId: id })}
+                className="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950"
+              >
+                Accept ½-½
+              </button>
+            </div>
+          )}
+
+          {!isSpectator && takebackRequestedBy && takebackRequestedBy !== role && game.status === "LIVE" && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/15 px-3 py-2 text-xs">
+              <span className="font-bold text-cyan-200">Opponent requested Undo / Takeback</span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => socket.emit("game:takeback_accept", { gameId: id })}
+                  className="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950"
+                >
+                  Allow
+                </button>
+                <button
+                  type="button"
+                  onClick={() => socket.emit("game:takeback_decline", { gameId: id })}
+                  className="rounded-lg bg-white/10 px-2.5 py-1 font-bold text-slate-200"
+                >
+                  Decline
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!isSpectator && game.status === "LIVE" && (
+            <div className="flex flex-wrap gap-2">
+              {game.allowTakeback && game.moves.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => socket.emit("game:takeback_request", { gameId: id, color: role })}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-cyan-400/30 bg-cyan-500/15 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> Takeback
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => socket.emit("game:draw_offer", { gameId: id, color: role })}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold hover:bg-white/20"
+              >
+                <Handshake className="h-3.5 w-3.5" /> Offer Draw
+              </button>
+              <button
+                type="button"
+                onClick={() => socket.emit("game:resign", { gameId: id, color: role })}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-red-500/20 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30"
+              >
+                <Flag className="h-3.5 w-3.5" /> Resign
+              </button>
+            </div>
+          )}
+
+          <div className="max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/60 p-3 text-xs">
+            <div className="flex flex-wrap gap-1.5">
+              {game.moves.map((m) => (
+                <span key={m.ply} className="rounded bg-white/10 px-2 py-0.5 font-bold">
+                  {m.color === "w" ? `${m.moveNumber}. ` : ""}
+                  {m.san}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-white/10 pt-3">
+            <div className="max-h-32 space-y-1 overflow-y-auto text-xs">
+              {chat.map((c) => (
+                <div key={c.id}>
+                  <span className="font-bold text-amber-300">{c.sender}: </span>
+                  <span className="text-slate-200">{c.text}</span>
+                </div>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!chatInput.trim()) return;
+                socket.emit("game:chat", {
+                  gameId: id,
+                  sender:
+                    user?.username ||
+                    (isSpectator ? "Spectator" : role === "w" ? game.whiteName : game.blackName),
+                  text: chatInput,
+                });
+                setChatInput("");
+              }}
+              className="flex gap-2"
+            >
+              <input
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder={isSpectator ? "Spectator chat..." : "Chat with opponent..."}
+                className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none"
+              />
+              <button type="submit" className="rounded-xl bg-amber-400 px-3 py-1.5 text-slate-950">
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      {/* Match QR Modal */}
+      {showQr && oppInviteUrl && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center">
+          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-slate-950 p-6 text-center shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-black text-white">Scan to Join Match</h3>
+              <button onClick={() => setShowQr(false)} className="text-slate-400 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mx-auto inline-block rounded-2xl bg-white p-4">
+              <QRCodeSVG value={oppInviteUrl} size={200} />
+            </div>
+            {inviteCode && (
+              <p className="mt-3 font-mono text-sm font-black text-amber-300">
+                Room Code: {inviteCode}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

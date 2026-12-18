@@ -1,0 +1,36 @@
+{
+  "name": "@chess7/web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@chess7/ai-orchestrator": "workspace:*",
+    "@chess7/benchmarking": "workspace:*",
+    "@chess7/chess-engine": "workspace:*",
+    "@chess7/evaluation": "workspace:*",
+    "@chess7/shared-types": "workspace:*",
+    "chess.js": "^1.4.0",
+    "chessground": "^9.1.1",
+    "chessops": "^0.15.2",
+    "lucide-react": "^0.469.0",
+    "next": "^15.1.7",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "socket.io-client": "^4.8.1",
+    "stockfish": "^18.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3"
+  }
+}
