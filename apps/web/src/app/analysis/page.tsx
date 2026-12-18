@@ -312,7 +312,7 @@ function AnalysisContent() {
                 arrows={arrows}
                 lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
                 squareBadge={(() => {
-                  if (variation || !activeMove) return null;
+                  if (!activeMove) return null;
                   const analyzed = analysis.analyzedMoves[currentPly];
                   if (!analyzed) return null;
                   const meta = CLASSIFICATION_META[analyzed.classification];
