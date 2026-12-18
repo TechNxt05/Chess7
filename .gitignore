@@ -9,4 +9,5 @@ android/app/build
 apps/mobile/android
 apps/mobile/.expo
 *.apk
+.npmrc
 DEPLOYMENT_GUIDE.local.md
