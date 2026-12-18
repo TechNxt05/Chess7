@@ -324,16 +324,24 @@ export function applyVariantMove(
             : "Draw";
     }
   } else if (prev.variant === "standard") {
-    try {
-      const cj = new ChessJs(fenAfter);
-      if (cj.isThreefoldRepetition()) {
-        status = "COMPLETED";
-        isDraw = true;
-        result = prev.isArmageddon ? "0-1" : "1/2-1/2";
-        resultReason = "Threefold Repetition";
-      }
-    } catch {
-      // ignore
+    const posKey = (f: string) => f.split(" ").slice(0, 4).join(" ");
+    const targetKey = posKey(fenAfter);
+    const occurrences =
+      (posKey(prev.initialFen) === targetKey ? 1 : 0) +
+      prev.moves.reduce((acc, m) => acc + (posKey(m.fenAfter) === targetKey ? 1 : 0), 0) +
+      1;
+    const halfmoveClock = Number(fenAfter.split(" ")[4] ?? 0);
+
+    if (occurrences >= 3) {
+      status = "COMPLETED";
+      isDraw = true;
+      result = prev.isArmageddon ? "0-1" : "1/2-1/2";
+      resultReason = "Threefold Repetition";
+    } else if (halfmoveClock >= 100) {
+      status = "COMPLETED";
+      isDraw = true;
+      result = prev.isArmageddon ? "0-1" : "1/2-1/2";
+      resultReason = "Fifty-Move Rule";
     }
   }
 
