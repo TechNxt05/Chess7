@@ -64,11 +64,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(res.user);
       setRatings(res.ratings ?? []);
       setPendingFriendCount(res.pendingFriendCount ?? 0);
-    } catch {
-      localStorage.removeItem("chess7_token");
-      setUser(null);
-      setRatings([]);
-      setPendingFriendCount(0);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid token") || msg.includes("401")) {
+        localStorage.removeItem("chess7_token");
+        setUser(null);
+        setRatings([]);
+        setPendingFriendCount(0);
+      }
     } finally {
       setLoading(false);
     }
@@ -84,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ identifier, password }),
     });
     localStorage.setItem("chess7_token", res.token);
+    if (typeof window !== "undefined") sessionStorage.removeItem("chess7_guest_name");
     setUser(res.user);
     reconnectChess7SocketWithAuth();
     void refreshMe();
@@ -96,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ username, email, password }),
     });
     localStorage.setItem("chess7_token", res.token);
+    if (typeof window !== "undefined") sessionStorage.removeItem("chess7_guest_name");
     setUser(res.user);
     reconnectChess7SocketWithAuth();
     void refreshMe();
