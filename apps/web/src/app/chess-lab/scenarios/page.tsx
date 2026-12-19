@@ -87,31 +87,82 @@ export default function HypotheticalScenariosPage() {
   // Canvas Video Recording (.webm)
   const boardCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordRafRef = useRef<number | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [includeEvalInVideo, setIncludeEvalInVideo] = useState(true);
+  const evalStateRef = useRef({ whitePct: 50, evalLabel: "+0.0", includeEval: true });
 
   const runningRef = useRef(false);
   runningRef.current = isPlaying;
 
+  useEffect(() => {
+    return () => {
+      if (recordRafRef.current) cancelAnimationFrame(recordRafRef.current);
+    };
+  }, []);
+
   const toggleRecordCanvas = () => {
     if (isRecording && recorderRef.current) {
       recorderRef.current.stop();
+      if (recordRafRef.current) {
+        cancelAnimationFrame(recordRafRef.current);
+        recordRafRef.current = null;
+      }
       setIsRecording(false);
       return;
     }
-    const canvas = boardCanvasRef.current;
-    if (!canvas || typeof MediaRecorder === "undefined") return;
-    const stream = canvas.captureStream(30);
+    const srcCanvas = boardCanvasRef.current;
+    if (!srcCanvas || typeof MediaRecorder === "undefined") return;
+
+    const withEval = includeEvalInVideo;
+    const barW = withEval ? 56 : 0;
+    const outCanvas = document.createElement("canvas");
+    outCanvas.width = 1024 + barW;
+    outCanvas.height = 1024;
+    const outCtx = outCanvas.getContext("2d");
+
+    const drawComposite = () => {
+      if (!outCtx || !boardCanvasRef.current) return;
+      outCtx.fillStyle = "#0b1120";
+      outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+      if (withEval) {
+        const { whitePct: wp, evalLabel: lbl } = evalStateRef.current;
+        const whiteH = (wp / 100) * 1024;
+        // Black top half
+        outCtx.fillStyle = "#0f172a";
+        outCtx.fillRect(0, 0, barW - 8, 1024);
+        // White bottom half
+        outCtx.fillStyle = "#ffffff";
+        outCtx.fillRect(0, 1024 - whiteH, barW - 8, whiteH);
+        // Eval label
+        outCtx.font = "bold 14px sans-serif";
+        outCtx.textAlign = "center";
+        outCtx.fillStyle = wp >= 50 ? "#0f172a" : "#ffffff";
+        outCtx.fillText(lbl, (barW - 8) / 2, wp >= 50 ? 1008 : 22);
+      }
+
+      outCtx.drawImage(boardCanvasRef.current, barW, 0, 1024, 1024);
+      recordRafRef.current = requestAnimationFrame(drawComposite);
+    };
+    drawComposite();
+
+    const stream = outCanvas.captureStream(30);
     const chunks: BlobPart[] = [];
     const rec = new MediaRecorder(stream, { mimeType: "video/webm" });
     rec.ondataavailable = (ev) => {
       if (ev.data.size > 0) chunks.push(ev.data);
     };
     rec.onstop = () => {
+      if (recordRafRef.current) {
+        cancelAnimationFrame(recordRafRef.current);
+        recordRafRef.current = null;
+      }
       const blob = new Blob(chunks, { type: "video/webm" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `chess7-${boardState.size}x${boardState.size}-battle.webm`;
+      a.download = `chess7-${boardState.size}x${boardState.size}-${withEval ? "eval" : "clean"}.webm`;
       a.click();
       URL.revokeObjectURL(url);
     };
@@ -262,6 +313,7 @@ export default function HypotheticalScenariosPage() {
         ? `M${evalMate}`
         : `-M${Math.abs(evalMate)}`
       : `${evalCpWhite >= 0 ? "+" : ""}${(evalCpWhite / 100).toFixed(1)}`;
+  evalStateRef.current = { whitePct, evalLabel, includeEval: includeEvalInVideo };
 
   return (
     <div className="space-y-6">
@@ -377,18 +429,30 @@ export default function HypotheticalScenariosPage() {
               <RotateCcw className="h-3.5 w-3.5" /> Reset Position
             </button>
             {boardState.size > 16 && (
-              <button
-                type="button"
-                onClick={toggleRecordCanvas}
-                className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-black ${
-                  isRecording
-                    ? "bg-rose-500 text-white"
-                    : "bg-white/10 text-rose-300 hover:bg-white/20"
-                }`}
-              >
-                <Camera className="h-3.5 w-3.5" />
-                {isRecording ? "Stop & Save .webm" : "Record Video"}
-              </button>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-300">
+                  <input
+                    type="checkbox"
+                    disabled={isRecording}
+                    checked={includeEvalInVideo}
+                    onChange={(e) => setIncludeEvalInVideo(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  Eval Bar in Video
+                </label>
+                <button
+                  type="button"
+                  onClick={toggleRecordCanvas}
+                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-black ${
+                    isRecording
+                      ? "bg-rose-500 text-white"
+                      : "bg-white/10 text-rose-300 hover:bg-white/20"
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  {isRecording ? "Stop & Save .webm" : "Record Video"}
+                </button>
+              </div>
             )}
           </div>
         </div>
