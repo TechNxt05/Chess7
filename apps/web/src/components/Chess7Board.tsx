@@ -27,6 +27,9 @@ interface Chess7BoardProps {
   squareBadge?: SquareBadge | null;
   onMove?: (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => void;
   premovable?: boolean;
+  showCoordinates?: boolean;
+  blindfoldMode?: "OFF" | "FULL" | "OPPONENT_ONLY";
+  fogVisibleSquares?: Set<string> | null;
 }
 
 export function Chess7Board({
@@ -41,6 +44,9 @@ export function Chess7Board({
   squareBadge = null,
   onMove,
   premovable = true,
+  showCoordinates = true,
+  blindfoldMode = "OFF",
+  fogVisibleSquares = null,
 }: Chess7BoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
@@ -55,7 +61,7 @@ export function Chess7Board({
       fen,
       orientation,
       turnColor,
-      coordinates: true,
+      coordinates: showCoordinates,
       premovable: { enabled: premovable },
       draggable: { enabled: true, showGhost: true },
       highlight: { lastMove: true, check: true },
@@ -101,6 +107,7 @@ export function Chess7Board({
       fen,
       orientation,
       turnColor,
+      coordinates: showCoordinates,
       check: checkColor === false ? false : checkColor,
       lastMove: lastMove ? [lastMove[0] as Key, lastMove[1] as Key] : undefined,
       premovable: { enabled: premovable },
@@ -116,7 +123,7 @@ export function Chess7Board({
     if (premovable && movableColor !== "none" && turnColor === movableColor) {
       cg.playPremove();
     }
-  }, [fen, orientation, turnColor, movableColor, dests, lastMove, checkColor, arrows, premovable]);
+  }, [fen, orientation, turnColor, movableColor, dests, lastMove, checkColor, arrows, premovable, showCoordinates]);
 
   const svgUrl = `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges">${Array.from(
@@ -164,6 +171,13 @@ export function Chess7Board({
           font-weight: 700;
         }
         ${
+          blindfoldMode === "FULL"
+            ? `.chess7-cg-wrap piece { opacity: 0 !important; }`
+            : blindfoldMode === "OPPONENT_ONLY"
+              ? `.chess7-cg-wrap piece.${orientation === "white" ? "black" : "white"} { opacity: 0 !important; }`
+              : ""
+        }
+        ${
           pieceStyleId === "real_chaturanga"
             ? `
           .chess7-cg-wrap piece { background-size: contain !important; background-repeat: no-repeat !important; background-position: center !important; }
@@ -208,6 +222,25 @@ export function Chess7Board({
           </div>
         )}
         <div ref={containerRef} className="aspect-square w-full" />
+        {fogVisibleSquares && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-8 grid-rows-8">
+            {Array.from({ length: 64 }, (_, i) => {
+              const row = Math.floor(i / 8);
+              const col = i % 8;
+              const fileIdx = orientation === "white" ? col : 7 - col;
+              const rankNum = orientation === "white" ? 8 - row : row + 1;
+              const sq = `${String.fromCharCode(97 + fileIdx)}${rankNum}`;
+              const visible = fogVisibleSquares.has(sq);
+              return (
+                <div
+                  key={sq}
+                  aria-hidden="true"
+                  className={visible ? "bg-transparent" : "bg-slate-950/95 border border-slate-900/50"}
+                />
+              );
+            })}
+          </div>
+        )}
         {squareBadge && (() => {
           const sq = squareBadge.square;
           const fileIdx = sq.charCodeAt(0) - 97;
