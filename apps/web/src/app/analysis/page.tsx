@@ -18,7 +18,8 @@ import {
   Sparkles,
   Undo2,
 } from "lucide-react";
-import { Chess7Board } from "@/components/Chess7Board";
+import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
+import { KeyMomentsCoach } from "@/components/KeyMomentsCoach";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
 import {
   CLASSIFICATION_META,
@@ -26,6 +27,12 @@ import {
   useChessAnalysis,
   type AnalysisEngineMode,
 } from "@/lib/chessAnalysis";
+import {
+  evaluateRetryMove,
+  markTrainingMistakeSolved,
+  type KeyMoment,
+  type TrainingMistakeItem,
+} from "@/lib/keyMomentsCoach";
 import {
   predictNextMoves,
   type MovePredictionResult,
@@ -58,6 +65,14 @@ function AnalysisContent() {
   const [showPredictorArrows, setShowPredictorArrows] = useState(false);
   const [prediction, setPrediction] = useState<MovePredictionResult | null>(null);
   const [predicting, setPredicting] = useState(false);
+
+  // Post-Game Key Moments Coach Retry state
+  const [activeRetryMoment, setActiveRetryMoment] = useState<KeyMoment | null>(null);
+  const [activeTrainingId, setActiveTrainingId] = useState<string | null>(null);
+  const [retryFeedback, setRetryFeedback] = useState<{ correct: boolean; message: string } | null>(
+    null
+  );
+  const [retryBadge, setRetryBadge] = useState<SquareBadge | null>(null);
 
   const currentNode = moveTree.nodes[currentNodeId] ?? moveTree.nodes[moveTree.rootId];
   const lineNodes = useMemo(() => getLineFromNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
@@ -143,11 +158,36 @@ function AnalysisContent() {
   }, [displayFen, predictorTier, predictorPlayer]);
 
   const playExploreMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
+    if (activeRetryMoment) {
+      const check = evaluateRetryMove(activeRetryMoment, from, to, promotion);
+      setRetryFeedback({ correct: check.correct, message: check.message });
+      if (check.legal) {
+        setRetryBadge({
+          square: to,
+          symbol: check.correct ? "★" : "×",
+          label: check.correct ? "Best Move" : "Try Again",
+          bgClass: check.correct ? "bg-[#81b64c] text-white" : "bg-[#ca3431] text-white",
+        });
+      }
+      if (check.correct && activeTrainingId) {
+        markTrainingMistakeSolved(activeTrainingId);
+      }
+      return;
+    }
     const res = addOrFollowMove(moveTree, currentNode.id, { from, to, promotion });
     if (res) {
       setMoveTree(res.tree);
       setCurrentNodeId(res.nodeId);
     }
+  };
+
+  const navigateToMainPly = (targetPly: number) => {
+    if (targetPly <= 0 || !mainLineRow) {
+      setCurrentNodeId(moveTree.rootId);
+      return;
+    }
+    const found = mainLineRow.nodes.find((n) => n.ply === targetPly);
+    if (found) setCurrentNodeId(found.id);
   };
 
   const exitVariation = () => {
@@ -287,6 +327,7 @@ function AnalysisContent() {
                 arrows={arrows}
                 lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
                 squareBadge={(() => {
+                  if (activeRetryMoment && retryBadge) return retryBadge;
                   if (!activeMove) return null;
                   const analyzed = analysis.analyzedMoves[currentPly];
                   if (!analyzed) return null;
@@ -329,7 +370,7 @@ function AnalysisContent() {
           </div>
         </div>
 
-        <div className="space-y-4 lg:col-span-6">
+        <div className="min-w-0 space-y-4 lg:col-span-6">
           {/* Accuracy & Opening/Endgame Badges */}
           <div className="grid grid-cols-2 gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs">
             <div>
@@ -591,6 +632,48 @@ function AnalysisContent() {
               Load PGN
             </button>
           </div>
+
+          {/* Post-Game Key Moments Coach */}
+          <KeyMomentsCoach
+            moves={lineRecords}
+            analysis={analysis}
+            activeRetryMoment={activeRetryMoment}
+            retryFeedback={retryFeedback}
+            onNavigateToPly={navigateToMainPly}
+            onStartRetry={(m) => {
+              setActiveRetryMoment(m);
+              setActiveTrainingId(null);
+              setRetryFeedback(null);
+              setRetryBadge(null);
+            }}
+            onLoadTrainingItem={(item: TrainingMistakeItem) => {
+              const nextTree = createMoveTreeFromMoves(item.fen, []);
+              setMoveTree(nextTree);
+              setCurrentNodeId(nextTree.rootId);
+              const trainingMoment: KeyMoment = {
+                id: item.id,
+                ply: 1,
+                moveNumber: 1,
+                color: item.color,
+                playedSan: item.playedSan,
+                playedUci: "",
+                bestMoveSan: item.bestMoveSan,
+                bestMoveUci: item.bestMoveUci,
+                fenBefore: item.fen,
+                classification: "BLUNDER",
+                category: item.category,
+                evalBeforeLabel: "0.0",
+                evalAfterLabel: "0.0",
+                winPctDrop: 0,
+                educationalScore: 100,
+                explanation: item.explanation,
+              };
+              setActiveRetryMoment(trainingMoment);
+              setActiveTrainingId(item.id);
+              setRetryFeedback(null);
+              setRetryBadge(null);
+            }}
+          />
 
           <LabCoachWidget
             fen={displayFen}
