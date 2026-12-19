@@ -12,3 +12,5 @@ apps/mobile/.expo
 .npmrc
 Arhictecture.txt
 DEPLOYMENT_GUIDE.local.md
+playwright-report
+test-results
