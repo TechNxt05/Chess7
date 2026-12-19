@@ -55,6 +55,7 @@ const DROPDOWN_MENUS: Array<{
       { href: "/chess-lab/compare", label: "Compare AIs", desc: "Multi-model consensus & arrows" },
       { href: "/chess-lab/play", label: "Play Against AI", desc: "Challenge lab models" },
       { href: "/chess-lab/battles", label: "AI Battles", desc: "Live AI-vs-AI matches" },
+      { href: "/chess-lab/scenarios", label: "Hypotheticals (8×8–16×16)", desc: "4 Queens vs 20 Pawns & custom boards" },
       { href: "/chess-lab/benchmarks", label: "Benchmarks", desc: "Suites & CSV/JSON export" },
       { href: "/chess-lab/hybrid", label: "Hybrid AI", desc: "Blunder-shielded orchestrator" },
       { href: "/chess-lab/explorer", label: "Explorer & Coach", desc: "Grounded LLM coaching" },

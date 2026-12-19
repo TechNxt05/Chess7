@@ -21,6 +21,7 @@ const LAB_NAV_ITEMS = [
   { href: "/chess-lab/play", label: "Play AI", icon: Bot },
   { href: "/chess-lab/compare", label: "Compare", icon: GitCompare },
   { href: "/chess-lab/battles", label: "AI Battles", icon: Swords },
+  { href: "/chess-lab/scenarios", label: "Hypotheticals", icon: Sparkles },
   { href: "/chess-lab/tournaments", label: "Tournaments", icon: Trophy },
   { href: "/chess-lab/explorer", label: "Explorer", icon: Microscope },
   { href: "/chess-lab/disagreements", label: "Disagreements", icon: Activity },

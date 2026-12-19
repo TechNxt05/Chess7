@@ -1,0 +1,713 @@
+export type PieceColor = "w" | "b";
+export type PieceType = "k" | "q" | "r" | "b" | "n" | "p";
+
+export interface CustomPiece {
+  color: PieceColor;
+  type: PieceType;
+}
+
+export interface CustomBoardState {
+  size: number; // 8, 10, 12, 16
+  grid: (CustomPiece | null)[][]; // [row][col], row 0 = top (Black side), row size-1 = bottom (White side)
+  turn: PieceColor;
+  moveCount: number;
+  halfmoveClock: number;
+}
+
+export interface CustomMove {
+  fromR: number;
+  fromC: number;
+  toR: number;
+  toC: number;
+  promotion?: PieceType;
+  captured?: CustomPiece | null;
+}
+
+export interface CustomSearchResult {
+  move: CustomMove | null;
+  cpWhite: number; // positive = White advantage
+  mate: number | null;
+  depth: number;
+  engine: "STOCKFISH_19" | "NXN_ALPHA_BETA";
+}
+
+export interface HypotheticalPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  size: number;
+  build: () => CustomBoardState;
+}
+
+const PIECE_VALUES: Record<PieceType, number> = {
+  p: 100,
+  n: 320,
+  b: 340,
+  r: 500,
+  q: 950,
+  k: 20000,
+};
+
+export function createEmptyCustomBoard(size: number): CustomBoardState {
+  return {
+    size,
+    grid: Array.from({ length: size }, () => Array.from({ length: size }, () => null)),
+    turn: "w",
+    moveCount: 0,
+    halfmoveClock: 0,
+  };
+}
+
+export function cloneCustomBoard(state: CustomBoardState): CustomBoardState {
+  return {
+    size: state.size,
+    grid: state.grid.map((row) => row.map((cell) => (cell ? { ...cell } : null))),
+    turn: state.turn,
+    moveCount: state.moveCount,
+    halfmoveClock: state.halfmoveClock,
+  };
+}
+
+export function countKings(state: CustomBoardState): { w: number; b: number } {
+  let w = 0;
+  let b = 0;
+  for (let r = 0; r < state.size; r++) {
+    for (let c = 0; c < state.size; c++) {
+      const p = state.grid[r][c];
+      if (p?.type === "k") {
+        if (p.color === "w") w++;
+        else b++;
+      }
+    }
+  }
+  return { w, b };
+}
+
+export function computeMaterialScore(state: CustomBoardState): { white: number; black: number } {
+  let white = 0;
+  let black = 0;
+  const vals: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  for (let r = 0; r < state.size; r++) {
+    for (let c = 0; c < state.size; c++) {
+      const p = state.grid[r][c];
+      if (!p) continue;
+      if (p.color === "w") white += vals[p.type];
+      else black += vals[p.type];
+    }
+  }
+  return { white, black };
+}
+
+export function canUseStockfish8x8(state: CustomBoardState): boolean {
+  if (state.size !== 8) return false;
+  const kings = countKings(state);
+  return kings.w === 1 && kings.b === 1;
+}
+
+export function stateToFen8x8(state: CustomBoardState): string {
+  const rows: string[] = [];
+  for (let r = 0; r < 8; r++) {
+    let empty = 0;
+    let line = "";
+    for (let c = 0; c < 8; c++) {
+      const p = state.grid[r][c];
+      if (!p) {
+        empty++;
+      } else {
+        if (empty > 0) {
+          line += String(empty);
+          empty = 0;
+        }
+        line += p.color === "w" ? p.type.toUpperCase() : p.type;
+      }
+    }
+    if (empty > 0) line += String(empty);
+    rows.push(line);
+  }
+  const fullmove = Math.floor(state.moveCount / 2) + 1;
+  return `${rows.join("/")} ${state.turn} - - ${state.halfmoveClock} ${fullmove}`;
+}
+
+export function squareName(size: number, r: number, c: number): string {
+  const file = String.fromCharCode(97 + c);
+  const rank = size - r;
+  return `${file}${rank}`;
+}
+
+export function formatCustomMoveLabel(size: number, mv: CustomMove, piece: CustomPiece | null): string {
+  const prefix = piece && piece.type !== "p" ? piece.type.toUpperCase() : "";
+  const cap = mv.captured ? "x" : "";
+  const promo = mv.promotion ? `=${mv.promotion.toUpperCase()}` : "";
+  return `${prefix}${squareName(size, mv.fromR, mv.fromC)}${cap || "-"}${squareName(size, mv.toR, mv.toC)}${promo}`;
+}
+
+export function isSquareAttacked(
+  grid: (CustomPiece | null)[][],
+  size: number,
+  targetR: number,
+  targetC: number,
+  byColor: PieceColor
+): boolean {
+  // Pawn attacks
+  const pawnDir = byColor === "w" ? 1 : -1; // attacker sits at targetR + pawnDir
+  const pr = targetR + pawnDir;
+  if (pr >= 0 && pr < size) {
+    for (const dc of [-1, 1]) {
+      const pc = targetC + dc;
+      if (pc >= 0 && pc < size) {
+        const p = grid[pr][pc];
+        if (p && p.color === byColor && p.type === "p") return true;
+      }
+    }
+  }
+
+  // Knight attacks
+  const knightDeltas = [
+    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+    [1, -2], [1, 2], [2, -1], [2, 1],
+  ];
+  for (const [dr, dc] of knightDeltas) {
+    const nr = targetR + dr;
+    const nc = targetC + dc;
+    if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+      const p = grid[nr][nc];
+      if (p && p.color === byColor && p.type === "n") return true;
+    }
+  }
+
+  // King attacks
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = targetR + dr;
+      const nc = targetC + dc;
+      if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+        const p = grid[nr][nc];
+        if (p && p.color === byColor && p.type === "k") return true;
+      }
+    }
+  }
+
+  // Orthogonal rays (Rook / Queen)
+  const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  for (const [dr, dc] of ortho) {
+    let nr = targetR + dr;
+    let nc = targetC + dc;
+    while (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+      const p = grid[nr][nc];
+      if (p) {
+        if (p.color === byColor && (p.type === "r" || p.type === "q")) return true;
+        break;
+      }
+      nr += dr;
+      nc += dc;
+    }
+  }
+
+  // Diagonal rays (Bishop / Queen)
+  const diag = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+  for (const [dr, dc] of diag) {
+    let nr = targetR + dr;
+    let nc = targetC + dc;
+    while (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+      const p = grid[nr][nc];
+      if (p) {
+        if (p.color === byColor && (p.type === "b" || p.type === "q")) return true;
+        break;
+      }
+      nr += dr;
+      nc += dc;
+    }
+  }
+
+  return false;
+}
+
+export function findKingPos(
+  grid: (CustomPiece | null)[][],
+  size: number,
+  color: PieceColor
+): [number, number] | null {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const p = grid[r][c];
+      if (p && p.color === color && p.type === "k") return [r, c];
+    }
+  }
+  return null;
+}
+
+export function isInCheck(state: CustomBoardState, color: PieceColor): boolean {
+  const kPos = findKingPos(state.grid, state.size, color);
+  if (!kPos) return false;
+  return isSquareAttacked(state.grid, state.size, kPos[0], kPos[1], color === "w" ? "b" : "w");
+}
+
+function generatePseudoMoves(state: CustomBoardState, color: PieceColor): CustomMove[] {
+  const { size, grid } = state;
+  const moves: CustomMove[] = [];
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const p = grid[r][c];
+      if (!p || p.color !== color) continue;
+
+      if (p.type === "p") {
+        const dir = color === "w" ? -1 : 1;
+        const promoRank = color === "w" ? 0 : size - 1;
+        const startRankA = color === "w" ? size - 2 : 1;
+        const startRankB = color === "w" ? size - 3 : 2;
+        const nr = r + dir;
+        if (nr >= 0 && nr < size) {
+          if (!grid[nr][c]) {
+            moves.push({
+              fromR: r,
+              fromC: c,
+              toR: nr,
+              toC: c,
+              promotion: nr === promoRank ? "q" : undefined,
+            });
+            // Allow 2-square push from home pawn ranks on large boards
+            const nr2 = r + dir * 2;
+            if (
+              (r === startRankA || (size >= 10 && r === startRankB)) &&
+              nr2 >= 0 &&
+              nr2 < size &&
+              !grid[nr2][c]
+            ) {
+              moves.push({ fromR: r, fromC: c, toR: nr2, toC: c });
+            }
+          }
+          for (const dc of [-1, 1]) {
+            const nc = c + dc;
+            if (nc >= 0 && nc < size) {
+              const target = grid[nr][nc];
+              if (target && target.color !== color) {
+                moves.push({
+                  fromR: r,
+                  fromC: c,
+                  toR: nr,
+                  toC: nc,
+                  captured: target,
+                  promotion: nr === promoRank ? "q" : undefined,
+                });
+              }
+            }
+          }
+        }
+      } else if (p.type === "n") {
+        const deltas = [
+          [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+          [1, -2], [1, 2], [2, -1], [2, 1],
+        ];
+        for (const [dr, dc] of deltas) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+            const target = grid[nr][nc];
+            if (!target || target.color !== color) {
+              moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, captured: target });
+            }
+          }
+        }
+      } else if (p.type === "k") {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+              const target = grid[nr][nc];
+              if (!target || target.color !== color) {
+                moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, captured: target });
+              }
+            }
+          }
+        }
+      } else {
+        const dirs =
+          p.type === "r"
+            ? [[-1, 0], [1, 0], [0, -1], [0, 1]]
+            : p.type === "b"
+              ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+              : [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+        for (const [dr, dc] of dirs) {
+          let nr = r + dr;
+          let nc = c + dc;
+          while (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+            const target = grid[nr][nc];
+            if (!target) {
+              moves.push({ fromR: r, fromC: c, toR: nr, toC: nc });
+            } else {
+              if (target.color !== color) {
+                moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, captured: target });
+              }
+              break;
+            }
+            nr += dr;
+            nc += dc;
+          }
+        }
+      }
+    }
+  }
+
+  return moves;
+}
+
+export function applyCustomMove(state: CustomBoardState, mv: CustomMove): CustomBoardState {
+  const next = cloneCustomBoard(state);
+  const piece = next.grid[mv.fromR][mv.fromC];
+  if (!piece) return next;
+  next.grid[mv.fromR][mv.fromC] = null;
+  next.grid[mv.toR][mv.toC] = mv.promotion
+    ? { color: piece.color, type: mv.promotion }
+    : piece;
+  next.turn = state.turn === "w" ? "b" : "w";
+  next.moveCount = state.moveCount + 1;
+  next.halfmoveClock = piece.type === "p" || mv.captured ? 0 : state.halfmoveClock + 1;
+  return next;
+}
+
+export function generateLegalCustomMoves(state: CustomBoardState): CustomMove[] {
+  const pseudo = generatePseudoMoves(state, state.turn);
+  const hasKing = findKingPos(state.grid, state.size, state.turn) !== null;
+  if (!hasKing) return pseudo;
+
+  const opp: PieceColor = state.turn === "w" ? "b" : "w";
+  const legal: CustomMove[] = [];
+  for (const mv of pseudo) {
+    const moved = applyCustomMove(state, mv);
+    const kPos = findKingPos(moved.grid, moved.size, state.turn);
+    if (!kPos || !isSquareAttacked(moved.grid, moved.size, kPos[0], kPos[1], opp)) {
+      legal.push(mv);
+    }
+  }
+  return legal;
+}
+
+export function getCustomGameStatus(state: CustomBoardState): {
+  over: boolean;
+  winner: PieceColor | "DRAW" | null;
+  reason: string | null;
+} {
+  let whitePieces = 0;
+  let blackPieces = 0;
+  for (let r = 0; r < state.size; r++) {
+    for (let c = 0; c < state.size; c++) {
+      const p = state.grid[r][c];
+      if (p?.color === "w") whitePieces++;
+      else if (p?.color === "b") blackPieces++;
+    }
+  }
+  if (whitePieces === 0) return { over: true, winner: "b", reason: "All White pieces captured" };
+  if (blackPieces === 0) return { over: true, winner: "w", reason: "All Black pieces captured" };
+  if (state.halfmoveClock >= 100) return { over: true, winner: "DRAW", reason: "50-Move Rule" };
+
+  const legal = generateLegalCustomMoves(state);
+  if (legal.length === 0) {
+    if (isInCheck(state, state.turn)) {
+      return {
+        over: true,
+        winner: state.turn === "w" ? "b" : "w",
+        reason: "Checkmate",
+      };
+    }
+    return { over: true, winner: "DRAW", reason: "Stalemate" };
+  }
+  return { over: false, winner: null, reason: null };
+}
+
+function evaluateCustomBoard(state: CustomBoardState): number {
+  let score = 0;
+  const center = (state.size - 1) / 2;
+  for (let r = 0; r < state.size; r++) {
+    for (let c = 0; c < state.size; c++) {
+      const p = state.grid[r][c];
+      if (!p) continue;
+      let val = PIECE_VALUES[p.type];
+      if (p.type === "p") {
+        // Encourage pawns to march toward promotion
+        const progress = p.color === "w" ? state.size - 1 - r : r;
+        val += progress * progress * 4;
+      } else if (p.type !== "k") {
+        const distCenter = Math.abs(r - center) + Math.abs(c - center);
+        val += Math.max(0, Math.round((state.size - distCenter) * 4));
+      }
+      score += p.color === "w" ? val : -val;
+    }
+  }
+  return state.turn === "w" ? score : -score;
+}
+
+function orderMoves(moves: CustomMove[]): CustomMove[] {
+  return moves.sort((a, b) => {
+    const sa = (a.captured ? PIECE_VALUES[a.captured.type] * 10 : 0) + (a.promotion ? 900 : 0);
+    const sb = (b.captured ? PIECE_VALUES[b.captured.type] * 10 : 0) + (b.promotion ? 900 : 0);
+    return sb - sa;
+  });
+}
+
+export function findBestCustomAlphaBetaMove(
+  state: CustomBoardState,
+  timeBudgetMs = 400
+): CustomSearchResult {
+  const start = performance.now();
+  const legal = orderMoves(generateLegalCustomMoves(state));
+  if (legal.length === 0) {
+    const st = getCustomGameStatus(state);
+    const cpWhite = st.winner === "w" ? 10000 : st.winner === "b" ? -10000 : 0;
+    return { move: null, cpWhite, mate: st.reason === "Checkmate" ? 0 : null, depth: 0, engine: "NXN_ALPHA_BETA" };
+  }
+
+  let bestMove = legal[0];
+  let bestScore = -999999;
+  let completedDepth = 1;
+  let aborted = false;
+
+  const negamax = (s: CustomBoardState, depth: number, alpha: number, beta: number): number => {
+    if (performance.now() - start > timeBudgetMs) {
+      aborted = true;
+      return evaluateCustomBoard(s);
+    }
+    if (depth === 0) return evaluateCustomBoard(s);
+
+    const moves = orderMoves(generateLegalCustomMoves(s));
+    if (moves.length === 0) {
+      return isInCheck(s, s.turn) ? -50000 - depth : 0;
+    }
+
+    let maxVal = -999999;
+    for (const mv of moves) {
+      const child = applyCustomMove(s, mv);
+      const val = -negamax(child, depth - 1, -beta, -alpha);
+      if (aborted) return maxVal;
+      if (val > maxVal) maxVal = val;
+      if (val > alpha) alpha = val;
+      if (alpha >= beta) break;
+    }
+    return maxVal;
+  };
+
+  const maxDepth = state.size >= 12 ? 3 : 4;
+  for (let d = 1; d <= maxDepth; d++) {
+    let curBest = legal[0];
+    let curBestVal = -999999;
+    let alpha = -999999;
+    const beta = 999999;
+    for (const mv of legal) {
+      const child = applyCustomMove(state, mv);
+      const val = -negamax(child, d - 1, -beta, -alpha);
+      if (aborted) break;
+      if (val > curBestVal) {
+        curBestVal = val;
+        curBest = mv;
+      }
+      if (val > alpha) alpha = val;
+    }
+    if (aborted) break;
+    bestMove = curBest;
+    bestScore = curBestVal;
+    completedDepth = d;
+    if (Math.abs(bestScore) > 40000) break;
+  }
+
+  const cpWhite = state.turn === "w" ? bestScore : -bestScore;
+  return {
+    move: bestMove,
+    cpWhite,
+    mate: Math.abs(bestScore) > 40000 ? (cpWhite > 0 ? 1 : -1) : null,
+    depth: completedDepth,
+    engine: "NXN_ALPHA_BETA",
+  };
+}
+
+export async function findBestStockfish8x8Move(
+  state: CustomBoardState,
+  thinkMs = 350
+): Promise<CustomSearchResult> {
+  const fen = stateToFen8x8(state);
+  return new Promise((resolve) => {
+    const w = new Worker("/stockfish/stockfish-19-lite-single.js");
+    let gotUci = false;
+    let latestCp = 0;
+    let latestMate: number | null = null;
+    let latestDepth = 1;
+
+    const onMsg = (e: MessageEvent<string>) => {
+      const line = typeof e.data === "string" ? e.data : String(e.data);
+      if (!gotUci && line.includes("uciok")) {
+        gotUci = true;
+        w.postMessage("isready");
+      } else if (gotUci && line.includes("readyok")) {
+        w.postMessage(`position fen ${fen}`);
+        w.postMessage(`go movetime ${thinkMs}`);
+      } else if (line.startsWith("info ") && line.includes(" score ")) {
+        const dM = /\bdepth (\d+)/.exec(line);
+        if (dM) latestDepth = Number(dM[1]);
+        const mM = /\bscore mate (-?\d+)/.exec(line);
+        const cM = /\bscore cp (-?\d+)/.exec(line);
+        if (mM) {
+          const rm = Number(mM[1]);
+          latestMate = state.turn === "b" ? -rm : rm;
+          latestCp = latestMate > 0 ? 10000 : -10000;
+        } else if (cM) {
+          latestMate = null;
+          latestCp = state.turn === "b" ? -Number(cM[1]) : Number(cM[1]);
+        }
+      } else if (line.startsWith("bestmove ")) {
+        w.removeEventListener("message", onMsg);
+        w.terminate();
+        const uci = line.split(" ")[1];
+        if (!uci || uci === "(none)" || uci.length < 4) {
+          resolve({ move: null, cpWhite: latestCp, mate: latestMate, depth: latestDepth, engine: "STOCKFISH_19" });
+          return;
+        }
+        const fromC = uci.charCodeAt(0) - 97;
+        const fromR = 8 - Number(uci[1]);
+        const toC = uci.charCodeAt(2) - 97;
+        const toR = 8 - Number(uci[3]);
+        const promotion = uci.length > 4 ? (uci[4] as PieceType) : undefined;
+        const captured = state.grid[toR]?.[toC] ?? null;
+        resolve({
+          move: { fromR, fromC, toR, toC, promotion, captured },
+          cpWhite: latestCp,
+          mate: latestMate,
+          depth: latestDepth,
+          engine: "STOCKFISH_19",
+        });
+      }
+    };
+    w.addEventListener("message", onMsg);
+    w.postMessage("uci");
+  });
+}
+
+export const HYPOTHETICAL_PRESETS: HypotheticalPreset[] = [
+  {
+    id: "4q-vs-20p",
+    title: "4 White Queens vs 20 Pawns",
+    subtitle: "8×8 • Stockfish 19 vs Stockfish 19",
+    size: 8,
+    build: () => {
+      const s = createEmptyCustomBoard(8);
+      // Black: King + 20 pawns across ranks 7, 6, and half of 5
+      s.grid[0][4] = { color: "b", type: "k" };
+      let placed = 0;
+      for (let r = 1; r <= 3 && placed < 20; r++) {
+        for (let c = 0; c < 8 && placed < 20; c++) {
+          s.grid[r][c] = { color: "b", type: "p" };
+          placed++;
+        }
+      }
+      // White: King + 4 Queens
+      s.grid[7][4] = { color: "w", type: "k" };
+      s.grid[7][1] = { color: "w", type: "q" };
+      s.grid[7][3] = { color: "w", type: "q" };
+      s.grid[7][5] = { color: "w", type: "q" };
+      s.grid[7][6] = { color: "w", type: "q" };
+      return s;
+    },
+  },
+  {
+    id: "3q-vs-10b",
+    title: "3 Black Queens vs 10 Bishops",
+    subtitle: "8×8 • Stockfish 19 vs Stockfish 19",
+    size: 8,
+    build: () => {
+      const s = createEmptyCustomBoard(8);
+      s.grid[0][4] = { color: "b", type: "k" };
+      s.grid[0][2] = { color: "b", type: "q" };
+      s.grid[0][3] = { color: "b", type: "q" };
+      s.grid[0][5] = { color: "b", type: "q" };
+
+      s.grid[7][4] = { color: "w", type: "k" };
+      const bishopCoords = [
+        [7, 0], [7, 1], [7, 2], [7, 3], [7, 5], [7, 6], [7, 7],
+        [6, 2], [6, 4], [6, 5],
+      ];
+      for (const [r, c] of bishopCoords) {
+        s.grid[r][c] = { color: "w", type: "b" };
+      }
+      return s;
+    },
+  },
+  {
+    id: "kingless-horde",
+    title: "4 Queens vs 24 Pawns (Kingless)",
+    subtitle: "8×8 • Elimination Mode (Capture All)",
+    size: 8,
+    build: () => {
+      const s = createEmptyCustomBoard(8);
+      for (let r = 0; r <= 2; r++) {
+        for (let c = 0; c < 8; c++) {
+          s.grid[r][c] = { color: "b", type: "p" };
+        }
+      }
+      s.grid[7][1] = { color: "w", type: "q" };
+      s.grid[7][3] = { color: "w", type: "q" };
+      s.grid[7][4] = { color: "w", type: "q" };
+      s.grid[7][6] = { color: "w", type: "q" };
+      return s;
+    },
+  },
+  {
+    id: "10x10-royal",
+    title: "10×10 Royal Mega Chess",
+    subtitle: "10×10 • 2 Queens, 4 Rooks, 10 Pawns",
+    size: 10,
+    build: () => {
+      const s = createEmptyCustomBoard(10);
+      const back: PieceType[] = ["r", "r", "n", "b", "q", "k", "q", "b", "n", "r"];
+      for (let c = 0; c < 10; c++) {
+        s.grid[0][c] = { color: "b", type: back[c] };
+        s.grid[1][c] = { color: "b", type: "p" };
+        s.grid[8][c] = { color: "w", type: "p" };
+        s.grid[9][c] = { color: "w", type: back[c] };
+      }
+      return s;
+    },
+  },
+  {
+    id: "12x12-knights",
+    title: "12×12 Knight Swarm vs 4 Queens",
+    subtitle: "12×12 • 16 Knights vs 4 Queens + Kings",
+    size: 12,
+    build: () => {
+      const s = createEmptyCustomBoard(12);
+      s.grid[0][6] = { color: "b", type: "k" };
+      s.grid[0][2] = { color: "b", type: "q" };
+      s.grid[0][4] = { color: "b", type: "q" };
+      s.grid[0][7] = { color: "b", type: "q" };
+      s.grid[0][9] = { color: "b", type: "q" };
+
+      s.grid[11][6] = { color: "w", type: "k" };
+      for (let c = 0; c < 12; c++) {
+        s.grid[10][c] = { color: "w", type: "n" };
+      }
+      for (const c of [2, 4, 7, 9]) {
+        s.grid[11][c] = { color: "w", type: "n" };
+      }
+      return s;
+    },
+  },
+  {
+    id: "16x16-war",
+    title: "16×16 Giant Army War",
+    subtitle: "16×16 • Double Royal Armies",
+    size: 16,
+    build: () => {
+      const s = createEmptyCustomBoard(16);
+      const back: PieceType[] = [
+        "r", "n", "b", "r", "n", "b", "q", "k", "q", "b", "n", "r", "b", "n", "r", "q",
+      ];
+      for (let c = 0; c < 16; c++) {
+        s.grid[0][c] = { color: "b", type: back[c] };
+        s.grid[1][c] = { color: "b", type: "p" };
+        s.grid[14][c] = { color: "w", type: "p" };
+        s.grid[15][c] = { color: "w", type: back[c] };
+      }
+      return s;
+    },
+  },
+];
