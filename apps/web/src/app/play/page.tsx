@@ -421,12 +421,26 @@ function PlayPageContent() {
     setTimeout(() => setCopiedKey(null), 1800);
   };
 
+  const getOrCreateGuestId = () => {
+    if (typeof window === "undefined") return undefined;
+    let gid = localStorage.getItem("chess7_guest_id");
+    if (!gid) {
+      gid = `g-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+      localStorage.setItem("chess7_guest_id", gid);
+    }
+    return gid;
+  };
+
   const handleFindMatch = () => {
+    const chosenName = user?.username || playerName.trim() || "Player 7";
+    if (!user && typeof window !== "undefined") {
+      sessionStorage.setItem("chess7_guest_name", chosenName);
+    }
     const socket = getChess7Socket();
     if (!socket.connected) socket.connect();
     setSearching(true);
     socket.emit("queue:join", {
-      playerName: playerName.trim() || "Player 7",
+      playerName: chosenName,
       userId: user?.id,
       rating: 1200,
       variant,
@@ -438,6 +452,11 @@ function PlayPageContent() {
 
   const handleCreateChallenge = async (overrideFen?: string) => {
     try {
+      const chosenName = user?.username || playerName.trim() || "Player 7";
+      const guestId = user ? undefined : getOrCreateGuestId();
+      if (!user && typeof window !== "undefined") {
+        sessionStorage.setItem("chess7_guest_name", chosenName);
+      }
       const res = await apiFetch<{
         gameId: string;
         roomCode: string;
@@ -452,7 +471,8 @@ function PlayPageContent() {
           liveAnalysisEnabled,
           allowTakeback,
           initialFen: overrideFen ?? customInitialFen,
-          playerName: playerName.trim() || "Player 7",
+          playerName: chosenName,
+          guestId,
         }),
       });
       const url = `${window.location.origin}/play?room=${res.roomCode}`;
@@ -462,7 +482,7 @@ function PlayPageContent() {
         creatorColor: res.creatorColor,
         url,
       });
-      if (overrideFen) setMode("ONLINE");
+      router.push(`/game/${res.gameId}?color=${res.creatorColor}`);
     } catch {
       // ignore
     }

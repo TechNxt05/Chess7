@@ -20,12 +20,15 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const search = useSearchParams();
   const colorParam = search.get("color");
   const spectateParam = search.get("spectate") === "1";
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { soundPack } = useChess7Theme();
 
   const [role, setRole] = useState<"w" | "b" | "spectator">(
     spectateParam ? "spectator" : colorParam === "b" ? "b" : "w"
   );
+  const [guestName, setGuestName] = useState<string | null>(null);
+  const [guestNameInput, setGuestNameInput] = useState("");
+  const [showGuestPrompt, setShowGuestPrompt] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [game, setGame] = useState<Chess7GameState | null>(null);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
@@ -60,15 +63,44 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
         setSpectatorCount(res.spectatorCount ?? 0);
       })
       .catch(() => {});
+  }, [id]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (user || spectateParam) {
+      setShowGuestPrompt(false);
+      return;
+    }
+    const stored = typeof window !== "undefined" ? sessionStorage.getItem("chess7_guest_name") : null;
+    if (stored && stored.trim()) {
+      setGuestName(stored.trim());
+      setShowGuestPrompt(false);
+    } else if (!guestName) {
+      setShowGuestPrompt(true);
+    }
+  }, [authLoading, user, spectateParam, guestName]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user && !spectateParam && !guestName) return;
 
     const socket = getChess7Socket();
     if (!socket.connected) socket.connect();
-    const playerName =
-      user?.username || (colorParam === "b" ? "Player Black" : "Player White");
+    let guestId: string | undefined;
+    if (!user && typeof window !== "undefined") {
+      let gid = localStorage.getItem("chess7_guest_id");
+      if (!gid) {
+        gid = `g-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+        localStorage.setItem("chess7_guest_id", gid);
+      }
+      guestId = gid;
+    }
+    const playerName = user?.username || guestName || "Player";
     socket.emit("game:join", {
       gameId: id,
       playerName,
       userId: user?.id,
+      guestId,
       spectate: spectateParam,
     });
 
@@ -109,10 +141,10 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       socket.off("game:takeback_requested", onTakebackReq);
       socket.off("game:takeback_resolved", onTakebackRes);
     };
-  }, [id, colorParam, spectateParam, user?.id, user?.username, soundPack]);
+  }, [id, authLoading, guestName, spectateParam, user?.id, user?.username, soundPack]);
 
   useEffect(() => {
-    if (!game || game.status !== "LIVE" || game.moves.length === 0) return;
+    if (!game || game.status !== "LIVE") return;
     const timer = setInterval(() => {
       if (game.turn === "w") {
         setWhiteMs((p) => Math.max(0, p - 1000));
@@ -191,11 +223,53 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const socket = getChess7Socket();
   const oppInviteUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/game/${id}?color=${role === "w" ? "b" : "w"}`
+      ? inviteCode
+        ? `${window.location.origin}/play?room=${inviteCode}`
+        : `${window.location.origin}/game/${id}`
       : "";
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+      {showGuestPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const chosen = guestNameInput.trim() || "Player 7";
+              if (typeof window !== "undefined") {
+                sessionStorage.setItem("chess7_guest_name", chosen);
+              }
+              setGuestName(chosen);
+              setShowGuestPrompt(false);
+            }}
+            className="w-full max-w-sm space-y-4 rounded-3xl border border-white/15 bg-slate-900 p-6 shadow-2xl"
+          >
+            <div>
+              <h3 className="text-lg font-black text-white">Join Chess7 Match</h3>
+              <p className="mt-1 text-xs text-slate-400">
+                Enter a display name to join as a guest, or{" "}
+                <Link href="/login" className="font-bold text-amber-300 underline">
+                  sign in
+                </Link>{" "}
+                to play with your account.
+              </p>
+            </div>
+            <input
+              autoFocus
+              value={guestNameInput}
+              onChange={(e) => setGuestNameInput(e.target.value)}
+              placeholder="Your name (e.g. Player 2)"
+              className="w-full rounded-xl border border-white/15 bg-slate-950 px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-amber-400"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-amber-400 py-2.5 text-sm font-black text-slate-950 hover:bg-amber-300"
+            >
+              Join Match →
+            </button>
+          </form>
+        </div>
+      )}
       {game.status === "WAITING" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-xs">
           <div className="space-y-0.5">

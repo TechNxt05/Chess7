@@ -52,6 +52,8 @@ interface LiveGameRoom {
   state: Chess7GameState;
   whiteId?: string | null;
   blackId?: string | null;
+  whiteGuestId?: string | null;
+  blackGuestId?: string | null;
   lastMoveAt: number;
   inviteCode?: string | null;
   spectators: Set<string>;
@@ -616,6 +618,7 @@ app.post("/api/games/challenge", async (req) => {
     allowTakeback?: boolean;
     initialFen?: string;
     playerName?: string;
+    guestId?: string;
     color?: "w" | "b" | "random";
   };
   const id = crypto.randomBytes(4).toString("hex");
@@ -642,6 +645,8 @@ app.post("/api/games/challenge", async (req) => {
     state,
     whiteId: creatorIsWhite ? auth?.userId ?? null : null,
     blackId: creatorIsWhite ? null : auth?.userId ?? null,
+    whiteGuestId: creatorIsWhite ? body.guestId ?? null : null,
+    blackGuestId: creatorIsWhite ? null : body.guestId ?? null,
     lastMoveAt: Date.now(),
     inviteCode,
     spectators: new Set(),
@@ -1334,11 +1339,13 @@ io.on("connection", (socket) => {
       gameId,
       playerName,
       userId,
+      guestId,
       spectate,
     }: {
       gameId: string;
       playerName?: string;
       userId?: string;
+      guestId?: string;
       spectate?: boolean;
     }) => {
       socket.join(`game:${gameId}`);
@@ -1346,6 +1353,7 @@ io.on("connection", (socket) => {
       if (!room) return;
 
       const resolvedUserId = authUser?.userId || userId || null;
+      const resolvedGuestId = guestId?.trim() || null;
       const resolvedName = authUser?.username || playerName?.trim() || "Player";
       const rolesMap = socket.data.gameRoles as Map<string, "w" | "b" | "spectator">;
 
@@ -1357,33 +1365,55 @@ io.on("connection", (socket) => {
         role = "w";
       } else if (resolvedUserId && room.blackId === resolvedUserId) {
         role = "b";
-      } else if (room.state.status === "WAITING") {
-        if (room.state.blackName === "Waiting for opponent..." && resolvedName !== room.state.whiteName) {
-          room.state = { ...room.state, blackName: resolvedName, status: "LIVE" };
-          room.blackId = resolvedUserId;
-          room.lastMoveAt = Date.now();
-          role = "b";
-          persistGameAsync(room);
-          setUserGameStatus(room.whiteId, "IN_GAME", gameId);
-          setUserGameStatus(room.blackId, "IN_GAME", gameId);
-          io.to(`game:${gameId}`).emit("game:state", { state: room.state });
-        } else if (room.state.whiteName === "Waiting for opponent..." && resolvedName !== room.state.blackName) {
-          room.state = { ...room.state, whiteName: resolvedName, status: "LIVE" };
-          room.whiteId = resolvedUserId;
-          room.lastMoveAt = Date.now();
-          role = "w";
-          persistGameAsync(room);
-          setUserGameStatus(room.whiteId, "IN_GAME", gameId);
-          setUserGameStatus(room.blackId, "IN_GAME", gameId);
-          io.to(`game:${gameId}`).emit("game:state", { state: room.state });
-        } else if (resolvedName === room.state.whiteName) {
-          role = "w";
-        } else if (resolvedName === room.state.blackName) {
-          role = "b";
-        }
-      } else if (!room.whiteId && resolvedName === room.state.whiteName) {
+      } else if (resolvedGuestId && room.whiteGuestId === resolvedGuestId) {
         role = "w";
-      } else if (!room.blackId && resolvedName === room.state.blackName) {
+      } else if (resolvedGuestId && room.blackGuestId === resolvedGuestId) {
+        role = "b";
+      } else if (room.state.status === "WAITING") {
+        if (room.state.blackName === "Waiting for opponent...") {
+          let whiteName = room.state.whiteName;
+          let blackName = resolvedName;
+          if (blackName.toLowerCase() === whiteName.toLowerCase()) {
+            if (blackName === "Player 7" || blackName === "Player") {
+              whiteName = "Player 1";
+              blackName = "Player 2";
+            } else {
+              blackName = `${blackName} (2)`;
+            }
+          }
+          room.state = { ...room.state, whiteName, blackName, status: "LIVE" };
+          room.blackId = resolvedUserId;
+          room.blackGuestId = resolvedGuestId;
+          room.lastMoveAt = Date.now();
+          role = "b";
+          persistGameAsync(room);
+          setUserGameStatus(room.whiteId, "IN_GAME", gameId);
+          setUserGameStatus(room.blackId, "IN_GAME", gameId);
+          io.to(`game:${gameId}`).emit("game:state", { state: room.state });
+        } else if (room.state.whiteName === "Waiting for opponent...") {
+          let blackName = room.state.blackName;
+          let whiteName = resolvedName;
+          if (whiteName.toLowerCase() === blackName.toLowerCase()) {
+            if (whiteName === "Player 7" || whiteName === "Player") {
+              blackName = "Player 1";
+              whiteName = "Player 2";
+            } else {
+              whiteName = `${whiteName} (2)`;
+            }
+          }
+          room.state = { ...room.state, whiteName, blackName, status: "LIVE" };
+          room.whiteId = resolvedUserId;
+          room.whiteGuestId = resolvedGuestId;
+          room.lastMoveAt = Date.now();
+          role = "w";
+          persistGameAsync(room);
+          setUserGameStatus(room.whiteId, "IN_GAME", gameId);
+          setUserGameStatus(room.blackId, "IN_GAME", gameId);
+          io.to(`game:${gameId}`).emit("game:state", { state: room.state });
+        }
+      } else if (!room.whiteId && !room.whiteGuestId && resolvedName === room.state.whiteName) {
+        role = "w";
+      } else if (!room.blackId && !room.blackGuestId && resolvedName === room.state.blackName) {
         role = "b";
       }
 
