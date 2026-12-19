@@ -96,13 +96,19 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       guestId = gid;
     }
     const playerName = user?.username || guestName || "Player";
-    socket.emit("game:join", {
-      gameId: id,
-      playerName,
-      userId: user?.id,
-      guestId,
-      spectate: spectateParam,
-    });
+    const emitJoin = () => {
+      socket.emit("game:join", {
+        gameId: id,
+        playerName,
+        userId: user?.id,
+        guestId,
+        spectate: spectateParam,
+      });
+    };
+    if (socket.connected) {
+      emitJoin();
+    }
+    socket.on("connect", emitJoin);
 
     const onRole = ({ role: r }: { role: "w" | "b" | "spectator" }) => {
       setRole(r);
@@ -133,6 +139,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     socket.on("game:takeback_resolved", onTakebackRes);
 
     return () => {
+      socket.off("connect", emitJoin);
       socket.off("game:role", onRole);
       socket.off("game:spectator_count", onSpectators);
       socket.off("game:state", onState);
