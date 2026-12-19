@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import type { LabModelDefinition, LabModelHealth } from "@chess7/shared-types";
@@ -12,7 +13,17 @@ interface ModelWithHealth extends LabModelDefinition {
 }
 
 export default function LabTab() {
-  const [fen, setFen] = useState("r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3");
+  const { fen: fenParam } = useLocalSearchParams<{ fen?: string }>();
+  const [fen, setFen] = useState(
+    fenParam || "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
+  );
+
+  useEffect(() => {
+    if (fenParam) {
+      setFen(fenParam);
+      setAnswer(null);
+    }
+  }, [fenParam]);
   const [models, setModels] = useState<ModelWithHealth[]>([]);
   const [cloudEval, setCloudEval] = useState<{ evalLabel: string; bestMove: string | null } | null>(null);
   const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("gemini");

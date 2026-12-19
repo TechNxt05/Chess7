@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   Dimensions,
   Image,
   Modal,
@@ -12,6 +13,7 @@ import {
 } from "react-native";
 import { Chess, type Square } from "chess.js";
 import { useMobileAuth } from "../context/AuthContext";
+import { triggerMobileFeedback } from "../lib/mobileSound";
 import { getMobileBoardTheme } from "../lib/mobileThemes";
 
 const PIECE_UNICODE: Record<string, string> = {
@@ -44,12 +46,28 @@ const REAL_CHATURANGA_ASSETS: Record<string, ImageSourcePropType> = {
   bp: require("../../assets/pieces/real-chaturanga/bP.png"),
 };
 
+export interface MobileSquareBadge {
+  square: string;
+  symbol: string;
+  bgColor: string;
+}
+
+export interface MobilePremove {
+  from: string;
+  to: string;
+  promotion?: "q" | "r" | "b" | "n";
+}
+
 interface MobileBoardProps {
   fen: string;
   orientation?: "white" | "black";
   movableColor?: "white" | "black" | "both" | "none";
   dests?: Map<string, string[]>;
   lastMove?: [string, string] | null;
+  squareBadge?: MobileSquareBadge | null;
+  allowPremove?: boolean;
+  premove?: MobilePremove | null;
+  onPremove?: (premove: MobilePremove | null) => void;
   onMove?: (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => void;
 }
 
@@ -59,6 +77,10 @@ export function MobileBoard({
   movableColor = "both",
   dests,
   lastMove = null,
+  squareBadge = null,
+  allowPremove = false,
+  premove = null,
+  onPremove,
   onMove,
 }: MobileBoardProps) {
   const { preferredTheme, preferredPieceSet } = useMobileAuth();
@@ -76,7 +98,20 @@ export function MobileBoard({
     x: number;
     y: number;
   } | null>(null);
-  const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
+  const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string; isPremove?: boolean } | null>(null);
+
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!lastMove) return;
+    pulseAnim.setValue(0.82);
+    Animated.spring(pulseAnim, {
+      toValue: 1,
+      friction: 6,
+      tension: 120,
+      useNativeDriver: true,
+    }).start();
+  }, [lastMove, pulseAnim]);
 
   const chess = useMemo(() => {
     try {
@@ -86,12 +121,17 @@ export function MobileBoard({
     }
   }, [fen]);
 
+  const isMyTurn =
+    movableColor === "both" ||
+    (movableColor === "white" && chess.turn() === "w") ||
+    (movableColor === "black" && chess.turn() === "b");
+
   const legalTargets = useMemo(() => {
-    if (!selectedSq || movableColor === "none") return new Set<string>();
+    if (!selectedSq || movableColor === "none" || !isMyTurn) return new Set<string>();
     if (dests) return new Set(dests.get(selectedSq) ?? []);
     const moves = chess.moves({ square: selectedSq as Square, verbose: true });
     return new Set(moves.map((m) => m.to));
-  }, [chess, dests, movableColor, selectedSq]);
+  }, [chess, dests, isMyTurn, movableColor, selectedSq]);
 
   const canMoveSquare = (sq: string): boolean => {
     if (movableColor === "none") return false;
@@ -100,6 +140,15 @@ export function MobileBoard({
     if (movableColor === "white" && p.color !== "w") return false;
     if (movableColor === "black" && p.color !== "b") return false;
     return p.color === chess.turn();
+  };
+
+  const canPremoveSquare = (sq: string): boolean => {
+    if (!allowPremove || movableColor === "none" || movableColor === "both" || isMyTurn) return false;
+    const p = chess.get(sq as Square);
+    if (!p) return false;
+    if (movableColor === "white") return p.color === "w";
+    if (movableColor === "black") return p.color === "b";
+    return false;
   };
 
   const tryCommitMove = (from: string, to: string): boolean => {
@@ -116,7 +165,25 @@ export function MobileBoard({
       setPendingPromo({ from, to });
       return true;
     }
+    const targetPiece = chess.get(to as Square);
+    triggerMobileFeedback(targetPiece ? "capture" : "move");
     onMove(from, to);
+    setSelectedSq(null);
+    return true;
+  };
+
+  const tryQueuePremove = (from: string, to: string): boolean => {
+    if (!allowPremove || !onPremove || from === to) return false;
+    const p = chess.get(from as Square);
+    if (!p) return false;
+    const isPromo =
+      p.type === "p" && ((p.color === "w" && to[1] === "8") || (p.color === "b" && to[1] === "1"));
+    if (isPromo) {
+      setPendingPromo({ from, to, isPremove: true });
+      return true;
+    }
+    triggerMobileFeedback("move");
+    onPremove({ from, to });
     setSelectedSq(null);
     return true;
   };
@@ -130,8 +197,38 @@ export function MobileBoard({
     return `${String.fromCharCode(97 + fileIdx)}${rankNum}`;
   };
 
-  const stateRef = useRef({ selectedSq, legalTargets, chess, movableColor, flipped, sqSize });
-  stateRef.current = { selectedSq, legalTargets, chess, movableColor, flipped, sqSize };
+  const stateRef = useRef({
+    selectedSq,
+    legalTargets,
+    chess,
+    movableColor,
+    flipped,
+    sqSize,
+    isMyTurn,
+    allowPremove,
+    premove,
+    onPremove,
+    canMoveSquare,
+    canPremoveSquare,
+    tryCommitMove,
+    tryQueuePremove,
+  });
+  stateRef.current = {
+    selectedSq,
+    legalTargets,
+    chess,
+    movableColor,
+    flipped,
+    sqSize,
+    isMyTurn,
+    allowPremove,
+    premove,
+    onPremove,
+    canMoveSquare,
+    canPremoveSquare,
+    tryCommitMove,
+    tryQueuePremove,
+  };
 
   const dragStartRef = useRef<{ sq: string | null; x: number; y: number; moved: boolean }>({
     sq: null,
@@ -148,8 +245,10 @@ export function MobileBoard({
         const { locationX, locationY } = evt.nativeEvent;
         const sq = posToSquare(locationX, locationY);
         dragStartRef.current = { sq, x: locationX, y: locationY, moved: false };
-        if (sq && canMoveSquare(sq)) {
-          const p = stateRef.current.chess.get(sq as Square);
+        if (!sq) return;
+        const st = stateRef.current;
+        if (st.canMoveSquare(sq) || st.canPremoveSquare(sq)) {
+          const p = st.chess.get(sq as Square);
           if (p) {
             setSelectedSq(sq);
             setDragging({
@@ -177,27 +276,47 @@ export function MobileBoard({
         const wasDrag = dragStartRef.current.moved;
         setDragging(null);
 
+        const st = stateRef.current;
         if (!dropSq) {
           setSelectedSq(null);
           return;
         }
 
         if (wasDrag && startSq && startSq !== dropSq) {
-          if (!tryCommitMove(startSq, dropSq)) {
-            setSelectedSq(null);
+          if (st.isMyTurn) {
+            if (!st.tryCommitMove(startSq, dropSq)) {
+              setSelectedSq(null);
+            }
+          } else if (st.allowPremove && st.canPremoveSquare(startSq)) {
+            st.tryQueuePremove(startSq, dropSq);
           }
           return;
         }
 
-        // Click-and-place
-        const curSelected = stateRef.current.selectedSq;
-        if (curSelected && curSelected !== dropSq && stateRef.current.legalTargets.has(dropSq)) {
-          tryCommitMove(curSelected, dropSq);
-          return;
-        }
-
-        if (canMoveSquare(dropSq)) {
-          setSelectedSq(dropSq === curSelected && !wasDrag ? dropSq : dropSq);
+        const curSelected = st.selectedSq;
+        if (st.isMyTurn) {
+          if (curSelected && curSelected !== dropSq && st.legalTargets.has(dropSq)) {
+            st.tryCommitMove(curSelected, dropSq);
+            return;
+          }
+          if (st.canMoveSquare(dropSq)) {
+            setSelectedSq(dropSq);
+          } else {
+            setSelectedSq(null);
+          }
+        } else if (st.allowPremove) {
+          if (curSelected && curSelected !== dropSq && st.canPremoveSquare(curSelected)) {
+            st.tryQueuePremove(curSelected, dropSq);
+            return;
+          }
+          if (st.canPremoveSquare(dropSq)) {
+            setSelectedSq(dropSq);
+          } else {
+            if (st.premove && st.onPremove) {
+              st.onPremove(null);
+            }
+            setSelectedSq(null);
+          }
         } else {
           setSelectedSq(null);
         }
@@ -224,10 +343,14 @@ export function MobileBoard({
               const isSelected = selectedSq === sq;
               const isLegal = legalTargets.has(sq);
               const isLast = lastMove?.[0] === sq || lastMove?.[1] === sq;
+              const isLastDest = lastMove?.[1] === sq;
+              const isPremoveSq = premove?.from === sq || premove?.to === sq;
               const isHiddenWhileDragging = dragging?.from === sq;
+              const badge = squareBadge?.square === sq ? squareBadge : null;
 
               let bg = isLight ? theme.lightSq : theme.darkSq;
               if (isLast) bg = isLight ? "#f6f669" : "#baca2b";
+              if (isPremoveSq) bg = isLight ? "#818cf8" : "#4f46e5";
               if (isSelected) bg = "#4ade80";
 
               const pieceKey = piece ? `${piece.color}${piece.type}` : null;
@@ -238,23 +361,29 @@ export function MobileBoard({
                   style={[styles.square, { width: sqSize, height: sqSize, backgroundColor: bg }]}
                 >
                   {pieceKey && !isHiddenWhileDragging && (
-                    useReal3D ? (
-                      <Image
-                        source={REAL_CHATURANGA_ASSETS[pieceKey]}
-                        style={{ width: sqSize * 0.88, height: sqSize * 0.88 }}
-                        resizeMode="contain"
-                      />
-                    ) : (
-                      <Text
-                        style={[
-                          styles.unicodePiece,
-                          { fontSize: sqSize * 0.72 },
-                          piece?.color === "w" ? styles.whitePiece : styles.blackPiece,
-                        ]}
-                      >
-                        {PIECE_UNICODE[pieceKey]}
-                      </Text>
-                    )
+                    <Animated.View
+                      style={
+                        isLastDest ? { transform: [{ scale: pulseAnim }] } : undefined
+                      }
+                    >
+                      {useReal3D ? (
+                        <Image
+                          source={REAL_CHATURANGA_ASSETS[pieceKey]}
+                          style={{ width: sqSize * 0.88, height: sqSize * 0.88 }}
+                          resizeMode="contain"
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.unicodePiece,
+                            { fontSize: sqSize * 0.72 },
+                            piece?.color === "w" ? styles.whitePiece : styles.blackPiece,
+                          ]}
+                        >
+                          {PIECE_UNICODE[pieceKey]}
+                        </Text>
+                      )}
+                    </Animated.View>
                   )}
 
                   {isLegal && !piece && (
@@ -272,6 +401,22 @@ export function MobileBoard({
                         { width: sqSize * 0.86, height: sqSize * 0.86, borderRadius: sqSize },
                       ]}
                     />
+                  )}
+
+                  {badge && (
+                    <View
+                      style={[
+                        styles.badge,
+                        {
+                          backgroundColor: badge.bgColor,
+                          width: Math.max(16, sqSize * 0.36),
+                          height: Math.max(16, sqSize * 0.36),
+                          borderRadius: sqSize,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.badgeText}>{badge.symbol}</Text>
+                    </View>
                   )}
                 </View>
               );
@@ -324,7 +469,11 @@ export function MobileBoard({
                   style={styles.promoBtn}
                   onPress={() => {
                     if (pendingPromo) {
-                      onMove?.(pendingPromo.from, pendingPromo.to, role);
+                      if (pendingPromo.isPremove) {
+                        onPremove?.({ from: pendingPromo.from, to: pendingPromo.to, promotion: role });
+                      } else {
+                        onMove?.(pendingPromo.from, pendingPromo.to, role);
+                      }
                     }
                     setPendingPromo(null);
                     setSelectedSq(null);
@@ -350,7 +499,7 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.15)",
   },
   row: { flexDirection: "row" },
-  square: { alignItems: "center", justifyContent: "center" },
+  square: { alignItems: "center", justifyContent: "center", position: "relative" },
   unicodePiece: { lineHeight: undefined, textAlign: "center" },
   whitePiece: {
     color: "#ffffff",
@@ -364,6 +513,20 @@ const styles = StyleSheet.create({
     position: "absolute",
     borderWidth: 4,
     borderColor: "rgba(15, 23, 42, 0.38)",
+  },
+  badge: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 10,
+    elevation: 4,
+  },
+  badgeText: {
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "900",
   },
   floatingPiece: {
     position: "absolute",

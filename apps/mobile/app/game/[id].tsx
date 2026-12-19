@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
-import { MobileBoard } from "../../src/components/MobileBoard";
+import { MobileBoard, type MobilePremove } from "../../src/components/MobileBoard";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch, buildGameInviteUrl } from "../../src/lib/api";
+import { triggerMobileFeedback } from "../../src/lib/mobileSound";
 import { getMobileSocket } from "../../src/lib/socket";
 
 function formatClock(ms: number): string {
@@ -16,13 +17,23 @@ function formatClock(ms: number): string {
 
 export default function MobileGameRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const { user } = useMobileAuth();
   const [state, setState] = useState<Chess7GameState | null>(null);
   const [role, setRole] = useState<"w" | "b" | "spectator">("spectator");
   const [whiteMs, setWhiteMs] = useState(300000);
   const [blackMs, setBlackMs] = useState(300000);
   const [drawOfferedBy, setDrawOfferedBy] = useState<"w" | "b" | null>(null);
+  const [premove, setPremove] = useState<MobilePremove | null>(null);
+  const premoveRef = useRef<MobilePremove | null>(null);
+  const roleRef = useRef<"w" | "b" | "spectator">("spectator");
+  roleRef.current = role;
   const [error, setError] = useState<string | null>(null);
+
+  const updatePremove = (next: MobilePremove | null) => {
+    premoveRef.current = next;
+    setPremove(next);
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -45,14 +56,47 @@ export default function MobileGameRoomScreen() {
       if (!active) return;
 
       const onRole = (payload: { role: "w" | "b" | "spectator" }) => {
-        if (active) setRole(payload.role);
+        if (active) {
+          roleRef.current = payload.role;
+          setRole(payload.role);
+        }
       };
       const onState = (payload: { state: Chess7GameState }) => {
         if (!active) return;
-        setState(payload.state);
-        setWhiteMs(payload.state.whiteTimeMs);
-        setBlackMs(payload.state.blackTimeMs);
+        const next = payload.state;
+        setState(next);
+        setWhiteMs(next.whiteTimeMs);
+        setBlackMs(next.blackTimeMs);
         setDrawOfferedBy(null);
+
+        const lastMv = next.moves[next.moves.length - 1];
+        if (next.status === "COMPLETED") {
+          triggerMobileFeedback("gameOver");
+          updatePremove(null);
+        } else if (lastMv?.isCheck) {
+          triggerMobileFeedback("check");
+        } else if (lastMv) {
+          triggerMobileFeedback("move");
+        }
+
+        // Execute queued premove only if it is legal against the actual synchronized board state
+        const queued = premoveRef.current;
+        const myRole = roleRef.current;
+        if (queued && next.status === "LIVE" && myRole !== "spectator" && next.turn === myRole) {
+          updatePremove(null);
+          const legalMap = getLegalDestsMap(next.variant, next.fen);
+          const targets = legalMap.get(queued.from) ?? [];
+          if (targets.includes(queued.to)) {
+            sock.emit("game:move", {
+              gameId: id,
+              from: queued.from,
+              to: queued.to,
+              promotion: queued.promotion,
+            });
+          } else {
+            triggerMobileFeedback("wrong");
+          }
+        }
       };
       const onDrawOffer = (payload: { from: "w" | "b" }) => {
         if (active) setDrawOfferedBy(payload.from);
@@ -146,7 +190,7 @@ export default function MobileGameRoomScreen() {
   const lastRec = state.moves[state.moves.length - 1];
   const lastMove: [string, string] | null = lastRec ? [lastRec.from, lastRec.to] : null;
   const movableColor =
-    state.status === "LIVE" && role !== "spectator" && role === state.turn
+    state.status === "LIVE" && role !== "spectator"
       ? role === "w"
         ? "white"
         : "black"
@@ -165,6 +209,9 @@ export default function MobileGameRoomScreen() {
         movableColor={movableColor}
         dests={dests}
         lastMove={lastMove}
+        allowPremove={state.status === "LIVE" && role !== "spectator"}
+        premove={premove}
+        onPremove={updatePremove}
         onMove={handleMove}
       />
 
@@ -208,7 +255,22 @@ export default function MobileGameRoomScreen() {
             </TouchableOpacity>
           </>
         )}
+        <TouchableOpacity
+          style={styles.actionBtn}
+          onPress={() =>
+            router.push({ pathname: "/(tabs)/lab", params: { fen: state.fen } })
+          }
+        >
+          <Text style={styles.actionText}>Analyze in Lab</Text>
+        </TouchableOpacity>
       </View>
+      {premove && (
+        <TouchableOpacity style={styles.premoveBanner} onPress={() => updatePremove(null)}>
+          <Text style={styles.premoveText}>
+            Premove queued: {premove.from} → {premove.to} (tap to cancel)
+          </Text>
+        </TouchableOpacity>
+      )}
     </ScrollView>
   );
 }
@@ -245,4 +307,13 @@ const styles = StyleSheet.create({
   actionBtn: { flex: 1, backgroundColor: "#1e293b", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
   resignBtn: { flex: 1, backgroundColor: "#9f1239", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
   actionText: { color: "#f8fafc", fontWeight: "700", fontSize: 13 },
+  premoveBanner: {
+    backgroundColor: "rgba(99, 102, 241, 0.2)",
+    borderColor: "rgba(129, 140, 248, 0.45)",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    alignItems: "center",
+  },
+  premoveText: { color: "#c7d2fe", fontSize: 12, fontWeight: "700" },
 });

@@ -6,8 +6,10 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
+    "android:aab": "cd android && gradlew.bat bundleRelease -PreactNativeArchitectures=arm64-v8a",
+    "android:apk:arm64": "cd android && gradlew.bat assembleRelease -PreactNativeArchitectures=arm64-v8a",
     "ios": "expo run:ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
   },
   "dependencies": {
     "@babel/runtime": "^7.25.0",
