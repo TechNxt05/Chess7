@@ -76,6 +76,7 @@ const DROPDOWN_MENUS: Array<{
       { href: "/vision", label: "Blindfold & Fog", desc: "Visualization, Fog-of-War & drills" },
       { href: "/puzzles", label: "Tactical Puzzles", desc: "Library, Rush, Survival & Speedrun" },
       { href: "/learn", label: "Mastery Academy", desc: "ECO openings & endgame drills" },
+      { href: "/endgames", label: "Endgame University", desc: "Syzygy 7-piece & Stockfish drills" },
       { href: "/themes", label: "Themes & 3D Pieces", desc: "App, board & 3D character sets" },
     ],
   },
