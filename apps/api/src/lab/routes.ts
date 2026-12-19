@@ -985,4 +985,111 @@ export async function registerLabRoutes(app: FastifyInstance, io?: Server): Prom
 
     return coachRes;
   });
+
+  // In-memory LRU cache & rate limiter for AI Battle Broadcast Commentary
+  const broadcastCache = new Map<string, { commentary: string; provider: string; model: string }>();
+  const broadcastRateMap = new Map<string, number>();
+
+  app.post("/api/lab/broadcast-commentary", async (req, reply) => {
+    const authUser = getAuthUser(req);
+    const body = (req.body ?? {}) as {
+      fen?: string;
+      provider?: "gemini" | "groq" | "openrouter";
+      playedMoveSan?: string;
+      eventType?: string;
+      engineEvalSummary?: string;
+      fallbackText?: string;
+    };
+
+    if (!body.fen || !body.playedMoveSan) {
+      return reply.code(400).send({ error: "fen and playedMoveSan are required" });
+    }
+    try {
+      new Chess(body.fen);
+    } catch {
+      return reply.code(400).send({ error: "Invalid FEN" });
+    }
+
+    const provider = body.provider ?? "groq";
+    const cacheKey = `${provider}:${body.fen}:${body.playedMoveSan}:${body.eventType ?? "CRITICAL"}`;
+    const cached = broadcastCache.get(cacheKey);
+    if (cached) {
+      return { ok: true, cached: true, fallback: false, ...cached };
+    }
+
+    const callerKey = authUser?.userId ?? req.ip ?? "anon";
+    const now = Date.now();
+    const lastCall = broadcastRateMap.get(callerKey) ?? 0;
+    if (now - lastCall < 3500) {
+      return {
+        ok: true,
+        cached: false,
+        fallback: true,
+        provider: "engine-deterministic",
+        model: "stockfish-19",
+        commentary: body.fallbackText || `${body.playedMoveSan}: ${body.engineEvalSummary ?? "Critical moment."}`,
+      };
+    }
+    broadcastRateMap.set(callerKey, now);
+
+    const coachRes = await callGroundedChessCoach(
+      {
+        fen: body.fen,
+        provider,
+        playedMoveSan: body.playedMoveSan,
+        engineEvalSummary: body.engineEvalSummary,
+        question: `You are a live chess tournament commentator. In 2 concise sentences (max 45 words), narrate why ${body.playedMoveSan} is a ${body.eventType ?? "critical moment"} using ONLY the provided engine evaluation and principal variation. Do not invent variations.`,
+      },
+      {
+        geminiKey: process.env.GEMINI_API_KEY,
+        groqKey: process.env.GROQ_API_KEY,
+        openrouterKey: process.env.OPENROUTER_API_KEY,
+      }
+    );
+
+    if (!coachRes.ok || !coachRes.answer) {
+      return {
+        ok: true,
+        cached: false,
+        fallback: true,
+        provider: "engine-deterministic",
+        model: "stockfish-19",
+        commentary: body.fallbackText || `${body.playedMoveSan}: ${body.engineEvalSummary ?? "Critical position."}`,
+      };
+    }
+
+    if (broadcastCache.size >= 300) {
+      const oldestKey = broadcastCache.keys().next().value;
+      if (oldestKey) broadcastCache.delete(oldestKey);
+    }
+    broadcastCache.set(cacheKey, {
+      commentary: coachRes.answer,
+      provider: coachRes.provider,
+      model: coachRes.model,
+    });
+
+    if (db) {
+      void db
+        .insert(labProviderUsage)
+        .values({
+          provider: coachRes.provider,
+          modelName: coachRes.model,
+          inputTokens: coachRes.inputTokens ?? 0,
+          outputTokens: coachRes.outputTokens ?? 0,
+          estimatedCostUsd: 0,
+          latencyMs: coachRes.latencyMs,
+          userId: authUser?.userId ?? null,
+        })
+        .catch(() => undefined);
+    }
+
+    return {
+      ok: true,
+      cached: false,
+      fallback: false,
+      provider: coachRes.provider,
+      model: coachRes.model,
+      commentary: coachRes.answer,
+    };
+  });
 }

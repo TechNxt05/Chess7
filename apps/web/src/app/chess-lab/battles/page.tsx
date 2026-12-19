@@ -3,9 +3,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import type { LabModelAnalysisResult, LabModelId } from "@chess7/shared-types";
-import { ArrowLeftRight, Copy, Loader2, Pause, Play, RotateCcw, Swords } from "lucide-react";
+import { ArrowLeftRight, Copy, Loader2, Pause, Play, Radio, RotateCcw, Swords, Volume2, VolumeX } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { apiFetch } from "@/lib/api";
+import {
+  detectCriticalBattleEvent,
+  speakBroadcastText,
+  type BroadcastEventType,
+} from "@/lib/battleBroadcast";
 import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
 
 const BATTLE_MODELS: Array<{ id: LabModelId; label: string }> = [
@@ -28,6 +33,19 @@ interface SavedBattle {
   createdAt: string;
 }
 
+interface BroadcastEntry {
+  id: string;
+  ply: number;
+  moveSan: string;
+  eventType: BroadcastEventType;
+  evalLabel: string;
+  pvText: string;
+  text: string;
+  provider: string;
+  cached?: boolean;
+  fallback?: boolean;
+}
+
 export default function ChessLabBattlesPage() {
   const [whiteModel, setWhiteModel] = useState<LabModelId>("stockfish-wasm");
   const [blackModel, setBlackModel] = useState<LabModelId>("laya");
@@ -40,6 +58,12 @@ export default function ChessLabBattlesPage() {
   const [error, setError] = useState<string | null>(null);
   const [recentBattles, setRecentBattles] = useState<SavedBattle[]>([]);
   const [copied, setCopied] = useState(false);
+  const [broadcastEnabled, setBroadcastEnabled] = useState(true);
+  const [broadcastProvider, setBroadcastProvider] = useState<"groq" | "gemini" | "openrouter">("groq");
+  const [speechEnabled, setSpeechEnabled] = useState(false);
+  const [commentaryFeed, setCommentaryFeed] = useState<BroadcastEntry[]>([]);
+  const speechRef = useRef(false);
+  speechRef.current = speechEnabled;
 
   const stopRef = useRef(false);
   const pausedRef = useRef(false);
@@ -82,17 +106,22 @@ export default function ChessLabBattlesPage() {
     const chess = new Chess();
     setFen(chess.fen());
     setPgn("");
+    setCommentaryFeed([]);
 
     let plies = 0;
+    let prevCpWhite = 0;
+    let prevMate: number | null = null;
     while (!chess.isGameOver() && plies < 140 && !stopRef.current) {
       while (pausedRef.current && !stopRef.current) {
         await new Promise((r) => setTimeout(r, 200));
       }
       if (stopRef.current) break;
 
-      const modelId = chess.turn() === "w" ? whiteModel : blackModel;
+      const turnBefore = chess.turn();
+      const fenBefore = chess.fen();
+      const modelId = turnBefore === "w" ? whiteModel : blackModel;
       try {
-        const res = await getMoveForModel(modelId, chess.fen());
+        const res = await getMoveForModel(modelId, fenBefore);
         if (stopRef.current) break;
         if (res.status !== "OK" || !res.selectedMoveUci) {
           setError(`${modelId}: ${res.error || "Model unavailable"}`);
@@ -111,8 +140,89 @@ export default function ChessLabBattlesPage() {
           return;
         }
         plies += 1;
-        setFen(chess.fen());
+        const nextFen = chess.fen();
+        setFen(nextFen);
         setPgn(chess.pgn());
+
+        // Convert engine eval to White-perspective cp/mate for swing detection
+        const currCpWhite =
+          typeof res.cp === "number" ? (turnBefore === "w" ? res.cp : -res.cp) : prevCpWhite;
+        const currMate =
+          typeof res.mate === "number" ? (turnBefore === "w" ? res.mate : -res.mate) : null;
+
+        if (broadcastEnabled) {
+          const crit = detectCriticalBattleEvent({
+            ply: plies,
+            moveSan: m.san,
+            moveUci: uci,
+            prevCpWhite,
+            currCpWhite,
+            prevMate,
+            currMate,
+            isCheck: m.san.includes("+"),
+            isCheckmate: chess.isCheckmate(),
+            isCapture: Boolean(m.captured),
+            pvSan: res.candidates?.[0]?.pvSan,
+          });
+          if (crit) {
+            const entryId = `bc-${plies}-${Date.now()}`;
+            const pvSummary = crit.pvText ? `PV: ${crit.pvText}` : "";
+            void apiFetch<{
+              ok: boolean;
+              commentary: string;
+              provider: string;
+              cached?: boolean;
+              fallback?: boolean;
+            }>("/api/lab/broadcast-commentary", {
+              method: "POST",
+              body: JSON.stringify({
+                fen: fenBefore,
+                provider: broadcastProvider,
+                playedMoveSan: m.san,
+                eventType: crit.eventType,
+                engineEvalSummary: `Eval: ${crit.evalLabel}${pvSummary ? `, ${pvSummary}` : ""}`,
+                fallbackText: crit.fallbackCommentary,
+              }),
+            })
+              .then((cRes) => {
+                const text = cRes.commentary || crit.fallbackCommentary;
+                setCommentaryFeed((prev) => [
+                  {
+                    id: entryId,
+                    ply: crit.ply,
+                    moveSan: crit.moveSan,
+                    eventType: crit.eventType,
+                    evalLabel: crit.evalLabel,
+                    pvText: crit.pvText,
+                    text,
+                    provider: cRes.provider || "engine",
+                    cached: cRes.cached,
+                    fallback: cRes.fallback,
+                  },
+                  ...prev,
+                ]);
+                speakBroadcastText(text, speechRef.current);
+              })
+              .catch(() => {
+                setCommentaryFeed((prev) => [
+                  {
+                    id: entryId,
+                    ply: crit.ply,
+                    moveSan: crit.moveSan,
+                    eventType: crit.eventType,
+                    evalLabel: crit.evalLabel,
+                    pvText: crit.pvText,
+                    text: crit.fallbackCommentary,
+                    provider: "engine-deterministic",
+                    fallback: true,
+                  },
+                  ...prev,
+                ]);
+              });
+          }
+        }
+        prevCpWhite = currCpWhite;
+        prevMate = currMate;
       } catch (err) {
         setError(err instanceof Error ? err.message : "Battle execution error");
         setRunning(false);
@@ -281,6 +391,82 @@ export default function ChessLabBattlesPage() {
           {error && (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
               {error}
+            </div>
+          )}
+
+          {/* Broadcast Commentary Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setBroadcastEnabled((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-black ${
+                broadcastEnabled ? "bg-purple-500 text-white" : "bg-white/10 text-slate-400"
+              }`}
+            >
+              <Radio className="h-3.5 w-3.5" />
+              Broadcast Mode: {broadcastEnabled ? "ON" : "OFF"}
+            </button>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={broadcastProvider}
+                onChange={(e) =>
+                  setBroadcastProvider(e.target.value as "groq" | "gemini" | "openrouter")
+                }
+                className="rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white"
+              >
+                <option value="groq">Groq Commentary</option>
+                <option value="gemini">Gemini Commentary</option>
+                <option value="openrouter">OpenRouter Commentary</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setSpeechEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-bold ${
+                  speechEnabled
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "bg-white/10 text-slate-400"
+                }`}
+              >
+                {speechEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+                Voice
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Broadcast Commentary Feed */}
+        <div className="rounded-2xl border border-purple-500/20 bg-slate-950/70 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-black uppercase tracking-wider text-purple-300">
+              Live Broadcast Commentary (Critical Moments Only)
+            </span>
+            <span className="text-[10px] text-slate-400">
+              Grounded in verified eval &amp; PV
+            </span>
+          </div>
+          {commentaryFeed.length === 0 ? (
+            <div className="text-xs text-slate-400">
+              Commentary triggers automatically on evaluation swings, sacrifices, engine disagreements, and mate threats.
+            </div>
+          ) : (
+            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+              {commentaryFeed.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs space-y-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-black text-amber-300">
+                      Move {Math.ceil(c.ply / 2)}: {c.moveSan} • {c.eventType} ({c.evalLabel})
+                    </span>
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
+                      {c.provider}
+                      {c.cached ? " (cached)" : ""}
+                    </span>
+                  </div>
+                  <p className="text-slate-200 leading-relaxed">{c.text}</p>
+                </div>
+              ))}
             </div>
           )}
         </div>
