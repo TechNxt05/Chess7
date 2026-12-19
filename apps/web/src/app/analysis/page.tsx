@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   GitBranch,
   RotateCcw,
   Sparkles,
@@ -47,6 +48,7 @@ import {
   addOrFollowMove,
   createMoveTreeFromMoves,
   exportMoveTreeToPgn,
+  importPgnToMoveTree,
   getLastNodeInLine,
   getLineFromNode,
   getPathToNode,
@@ -121,40 +123,10 @@ function AnalysisContent() {
   }, [currentNode.id, moveTree.rootId, mainLineRow]);
 
   const loadPgnText = (raw: string) => {
-    try {
-      const c = new Chess();
-      c.loadPgn(raw);
-      const hist = c.history({ verbose: true });
-      const replay = new Chess();
-      const builtMoves: Array<{
-        from: string;
-        to: string;
-        promotion?: "q" | "r" | "b" | "n";
-        san: string;
-        fenAfter: string;
-      }> = [];
-      for (const mv of hist) {
-        const played = replay.move({
-          from: mv.from,
-          to: mv.to,
-          promotion: mv.promotion as "q" | "r" | "b" | "n" | undefined,
-        });
-        if (played) {
-          builtMoves.push({
-            from: played.from,
-            to: played.to,
-            promotion: played.promotion as "q" | "r" | "b" | "n" | undefined,
-            san: played.san,
-            fenAfter: replay.fen(),
-          });
-        }
-      }
-      const nextTree = createMoveTreeFromMoves(INITIAL_STANDARD_FEN, builtMoves);
-      setMoveTree(nextTree);
-      setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
-    } catch {
-      // ignore invalid PGN
-    }
+    const nextTree = importPgnToMoveTree(raw);
+    if (!nextTree) return;
+    setMoveTree(nextTree);
+    setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
   };
 
   useEffect(() => {
@@ -546,19 +518,47 @@ function AnalysisContent() {
                 <span className="font-extrabold uppercase text-cyan-300">
                   Save Branches to Repertoire Trainer
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const pgn = exportMoveTreeToPgn(moveTree);
-                    if (pgn) {
-                      void navigator.clipboard?.writeText(pgn);
-                      setRepStatus("Multi-branch PGN copied!");
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/20"
-                >
-                  <Copy className="h-3 w-3" /> Copy PGN
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clsMap: Record<number, string> = {};
+                      for (const [k, v] of Object.entries(analysis.analyzedMoves)) {
+                        clsMap[Number(k)] = v.classification;
+                      }
+                      const pgn = exportMoveTreeToPgn(moveTree, { classificationsByPly: clsMap });
+                      if (pgn) {
+                        void navigator.clipboard?.writeText(pgn);
+                        setRepStatus("Multi-branch PGN copied!");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/20"
+                  >
+                    <Copy className="h-3 w-3" /> Copy PGN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clsMap: Record<number, string> = {};
+                      for (const [k, v] of Object.entries(analysis.analyzedMoves)) {
+                        clsMap[Number(k)] = v.classification;
+                      }
+                      const pgn = exportMoveTreeToPgn(moveTree, { classificationsByPly: clsMap });
+                      if (!pgn) return;
+                      const blob = new Blob([pgn], { type: "application/x-chess-pgn;charset=utf-8" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = "chess7-analysis.pgn";
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setRepStatus("Downloaded chess7-analysis.pgn!");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/20 px-2 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/30"
+                  >
+                    <Download className="h-3 w-3" /> Download .pgn
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <input
