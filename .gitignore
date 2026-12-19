@@ -10,4 +10,5 @@ apps/mobile/android
 apps/mobile/.expo
 *.apk
 .npmrc
+Arhictecture.txt
 DEPLOYMENT_GUIDE.local.md
