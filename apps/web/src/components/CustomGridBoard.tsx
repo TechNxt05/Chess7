@@ -36,6 +36,17 @@ export function CustomGridBoard({
     return `/pieces/royal-3d/${code}.svg`;
   };
 
+  const getFairySvgDataUrl = (color: "w" | "b", type: "a" | "h" | "c") => {
+    const fill = color === "w" ? "#f8fafc" : "#0f172a";
+    const stroke = color === "w" ? "#0f172a" : "#f8fafc";
+    const accent = type === "a" ? "#f59e0b" : type === "h" ? "#a855f7" : "#10b981";
+    const symbol = type === "a" ? "♕♞" : type === "h" ? "♗♞" : "♖♞";
+    const label = type.toUpperCase();
+    return `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="${fill}" stroke="${accent}" stroke-width="4"/><circle cx="32" cy="32" r="22" fill="none" stroke="${stroke}" stroke-width="1.5" opacity="0.4"/><text x="32" y="31" text-anchor="middle" font-size="18" font-weight="900" fill="${stroke}" font-family="sans-serif">${label}</text><text x="32" y="48" text-anchor="middle" font-size="13" fill="${accent}">${symbol}</text></svg>`
+    )}`;
+  };
+
   useEffect(() => {
     const stop = () => setIsDragging(false);
     window.addEventListener("pointerup", stop);
@@ -117,13 +128,19 @@ export function CustomGridBoard({
           ctx.fill();
           ctx.lineWidth = Math.max(0.8, cell * 0.12);
           ctx.strokeStyle =
-            p.type === "q"
-              ? "#f59e0b"
-              : p.type === "k"
-                ? "#ef4444"
-                : p.color === "w"
-                  ? "#334155"
-                  : "#e2e8f0";
+            p.type === "a"
+              ? "#06b6d4"
+              : p.type === "h"
+                ? "#a855f7"
+                : p.type === "c"
+                  ? "#10b981"
+                  : p.type === "q"
+                    ? "#f59e0b"
+                    : p.type === "k"
+                      ? "#ef4444"
+                      : p.color === "w"
+                        ? "#334155"
+                        : "#e2e8f0";
           ctx.stroke();
         }
       }
@@ -198,7 +215,11 @@ export function CustomGridBoard({
             >
               {piece && (
                 <img
-                  src={getPieceSrc(piece.color, piece.type)}
+                  src={
+                    piece.type === "a" || piece.type === "h" || piece.type === "c"
+                      ? getFairySvgDataUrl(piece.color, piece.type)
+                      : getPieceSrc(piece.color, piece.type)
+                  }
                   alt={`${piece.color}${piece.type}`}
                   draggable={false}
                   style={{ filter: pieceFilter }}

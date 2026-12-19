@@ -1,5 +1,11 @@
 export type PieceColor = "w" | "b";
-export type PieceType = "k" | "q" | "r" | "b" | "n" | "p";
+export type PieceType = "k" | "q" | "r" | "b" | "n" | "p" | "a" | "h" | "c";
+
+export const FAIRY_PIECE_META: Record<"a" | "h" | "c", { name: string; badge: string; desc: string }> = {
+  a: { name: "Amazon", badge: "A", desc: "Queen + Knight" },
+  h: { name: "Archbishop", badge: "H", desc: "Bishop + Knight" },
+  c: { name: "Chancellor", badge: "C", desc: "Rook + Knight" },
+};
 
 export interface CustomPiece {
   color: PieceColor;
@@ -7,11 +13,12 @@ export interface CustomPiece {
 }
 
 export interface CustomBoardState {
-  size: number; // 8, 10, 12, 16
+  size: number; // 4..256
   grid: (CustomPiece | null)[][]; // [row][col], row 0 = top (Black side), row size-1 = bottom (White side)
   turn: PieceColor;
   moveCount: number;
   halfmoveClock: number;
+  promotionPiece?: PieceType;
 }
 
 export interface CustomMove {
@@ -44,7 +51,10 @@ const PIECE_VALUES: Record<PieceType, number> = {
   n: 320,
   b: 340,
   r: 500,
+  h: 820,
+  c: 880,
   q: 950,
+  a: 1250,
   k: 20000,
 };
 
@@ -65,6 +75,7 @@ export function cloneCustomBoard(state: CustomBoardState): CustomBoardState {
     turn: state.turn,
     moveCount: state.moveCount,
     halfmoveClock: state.halfmoveClock,
+    promotionPiece: state.promotionPiece,
   };
 }
 
@@ -86,7 +97,7 @@ export function countKings(state: CustomBoardState): { w: number; b: number } {
 export function computeMaterialScore(state: CustomBoardState): { white: number; black: number } {
   let white = 0;
   let black = 0;
-  const vals: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  const vals: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, h: 8, c: 9, q: 9, a: 12, k: 0 };
   for (let r = 0; r < state.size; r++) {
     for (let c = 0; c < state.size; c++) {
       const p = state.grid[r][c];
@@ -100,6 +111,12 @@ export function computeMaterialScore(state: CustomBoardState): { white: number; 
 
 export function canUseStockfish8x8(state: CustomBoardState): boolean {
   if (state.size !== 8) return false;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const t = state.grid[r]?.[c]?.type;
+      if (t === "a" || t === "h" || t === "c") return false;
+    }
+  }
   const kings = countKings(state);
   return kings.w === 1 && kings.b === 1;
 }
@@ -171,7 +188,7 @@ export function isSquareAttacked(
     const nc = targetC + dc;
     if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
       const p = grid[nr][nc];
-      if (p && p.color === byColor && p.type === "n") return true;
+      if (p && p.color === byColor && (p.type === "n" || p.type === "a" || p.type === "h" || p.type === "c")) return true;
     }
   }
 
@@ -196,7 +213,7 @@ export function isSquareAttacked(
     while (nr >= 0 && nr < size && nc >= 0 && nc < size) {
       const p = grid[nr][nc];
       if (p) {
-        if (p.color === byColor && (p.type === "r" || p.type === "q")) return true;
+        if (p.color === byColor && (p.type === "r" || p.type === "q" || p.type === "a" || p.type === "c")) return true;
         break;
       }
       nr += dr;
@@ -212,7 +229,7 @@ export function isSquareAttacked(
     while (nr >= 0 && nr < size && nc >= 0 && nc < size) {
       const p = grid[nr][nc];
       if (p) {
-        if (p.color === byColor && (p.type === "b" || p.type === "q")) return true;
+        if (p.color === byColor && (p.type === "b" || p.type === "q" || p.type === "a" || p.type === "h")) return true;
         break;
       }
       nr += dr;
@@ -265,7 +282,7 @@ function generatePseudoMoves(state: CustomBoardState, color: PieceColor): Custom
               fromC: c,
               toR: nr,
               toC: c,
-              promotion: nr === promoRank ? "q" : undefined,
+              promotion: nr === promoRank ? (state.promotionPiece ?? "q") : undefined,
             });
             // Allow 2-square push from home pawn ranks on large boards
             const nr2 = r + dir * 2;
@@ -289,13 +306,13 @@ function generatePseudoMoves(state: CustomBoardState, color: PieceColor): Custom
                   toR: nr,
                   toC: nc,
                   captured: target,
-                  promotion: nr === promoRank ? "q" : undefined,
+                  promotion: nr === promoRank ? (state.promotionPiece ?? "q") : undefined,
                 });
               }
             }
           }
         }
-      } else if (p.type === "n") {
+      } else if (p.type === "n" || p.type === "a" || p.type === "h" || p.type === "c") {
         const deltas = [
           [-2, -1], [-2, 1], [-1, -2], [-1, 2],
           [1, -2], [1, 2], [2, -1], [2, 1],
@@ -307,6 +324,31 @@ function generatePseudoMoves(state: CustomBoardState, color: PieceColor): Custom
             const target = grid[nr][nc];
             if (!target || target.color !== color) {
               moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, captured: target });
+            }
+          }
+        }
+        if (p.type !== "n") {
+          const slideDirs =
+            p.type === "c"
+              ? [[-1, 0], [1, 0], [0, -1], [0, 1]]
+              : p.type === "h"
+                ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+                : [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+          for (const [dr, dc] of slideDirs) {
+            let nr = r + dr;
+            let nc = c + dc;
+            while (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+              const target = grid[nr][nc];
+              if (!target) {
+                moves.push({ fromR: r, fromC: c, toR: nr, toC: nc });
+              } else {
+                if (target.color !== color) {
+                  moves.push({ fromR: r, fromC: c, toR: nr, toC: nc, captured: target });
+                }
+                break;
+              }
+              nr += dr;
+              nc += dc;
             }
           }
         }
@@ -926,6 +968,42 @@ export const HYPOTHETICAL_PRESETS: HypotheticalPreset[] = [
         s.grid[1][c] = { color: "b", type: "p" };
         s.grid[14][c] = { color: "w", type: "p" };
         s.grid[15][c] = { color: "w", type: back[c] };
+      }
+      return s;
+    },
+  },
+  {
+    id: "10x10-fairy-grand",
+    title: "10×10 Fairy Royal Clash",
+    subtitle: "10×10 • Amazon, Archbishop & Chancellor",
+    size: 10,
+    build: () => {
+      const s = createEmptyCustomBoard(10);
+      s.promotionPiece = "a";
+      const back: PieceType[] = ["r", "n", "h", "b", "q", "k", "a", "c", "n", "r"];
+      for (let c = 0; c < 10; c++) {
+        s.grid[0][c] = { color: "b", type: back[c]! };
+        s.grid[1][c] = { color: "b", type: "p" };
+        s.grid[8][c] = { color: "w", type: "p" };
+        s.grid[9][c] = { color: "w", type: back[c]! };
+      }
+      return s;
+    },
+  },
+  {
+    id: "8x8-fairy-clash",
+    title: "8×8 Amazon & Chancellor Clash",
+    subtitle: "8×8 • Fairy Royal Back Rank",
+    size: 8,
+    build: () => {
+      const s = createEmptyCustomBoard(8);
+      s.promotionPiece = "a";
+      const back: PieceType[] = ["c", "h", "b", "a", "k", "b", "h", "c"];
+      for (let c = 0; c < 8; c++) {
+        s.grid[0][c] = { color: "b", type: back[c]! };
+        s.grid[1][c] = { color: "b", type: "p" };
+        s.grid[6][c] = { color: "w", type: "p" };
+        s.grid[7][c] = { color: "w", type: back[c]! };
       }
       return s;
     },

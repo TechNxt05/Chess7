@@ -36,19 +36,25 @@ import {
 } from "@/lib/customBoardEngine";
 import { playChessSound } from "@/lib/sound";
 
-const PALETTE_PIECES: Array<{ label: string; piece: CustomPiece }> = [
+const PALETTE_PIECES: Array<{ label: string; piece: CustomPiece; title?: string }> = [
   { label: "♔", piece: { color: "w", type: "k" } },
   { label: "♕", piece: { color: "w", type: "q" } },
   { label: "♖", piece: { color: "w", type: "r" } },
   { label: "♗", piece: { color: "w", type: "b" } },
   { label: "♘", piece: { color: "w", type: "n" } },
   { label: "♙", piece: { color: "w", type: "p" } },
+  { label: "wA", piece: { color: "w", type: "a" }, title: "White Amazon (Q+N)" },
+  { label: "wH", piece: { color: "w", type: "h" }, title: "White Archbishop (B+N)" },
+  { label: "wC", piece: { color: "w", type: "c" }, title: "White Chancellor (R+N)" },
   { label: "♚", piece: { color: "b", type: "k" } },
   { label: "♛", piece: { color: "b", type: "q" } },
   { label: "♜", piece: { color: "b", type: "r" } },
   { label: "♝", piece: { color: "b", type: "b" } },
   { label: "♞", piece: { color: "b", type: "n" } },
   { label: "♟", piece: { color: "b", type: "p" } },
+  { label: "bA", piece: { color: "b", type: "a" }, title: "Black Amazon (Q+N)" },
+  { label: "bH", piece: { color: "b", type: "h" }, title: "Black Archbishop (B+N)" },
+  { label: "bC", piece: { color: "b", type: "c" }, title: "Black Chancellor (R+N)" },
 ];
 
 function cpToWhitePct(cp: number, mate: number | null): number {
@@ -541,6 +547,9 @@ export default function HypotheticalScenariosPage() {
                       className="flex-1 bg-transparent text-xs font-bold text-white outline-none"
                     >
                       <option value="q" className="bg-slate-900">Queens</option>
+                      <option value="a" className="bg-slate-900">Amazons (Q+N)</option>
+                      <option value="c" className="bg-slate-900">Chancellors (R+N)</option>
+                      <option value="h" className="bg-slate-900">Archbishops (B+N)</option>
                       <option value="r" className="bg-slate-900">Rooks</option>
                       <option value="b" className="bg-slate-900">Bishops</option>
                       <option value="n" className="bg-slate-900">Knights</option>
@@ -563,6 +572,9 @@ export default function HypotheticalScenariosPage() {
                       className="flex-1 bg-transparent text-xs font-bold text-white outline-none"
                     >
                       <option value="p" className="bg-slate-900">Pawns</option>
+                      <option value="a" className="bg-slate-900">Amazons (Q+N)</option>
+                      <option value="c" className="bg-slate-900">Chancellors (R+N)</option>
+                      <option value="h" className="bg-slate-900">Archbishops (B+N)</option>
                       <option value="q" className="bg-slate-900">Queens</option>
                       <option value="r" className="bg-slate-900">Rooks</option>
                       <option value="b" className="bg-slate-900">Bishops</option>
@@ -578,7 +590,7 @@ export default function HypotheticalScenariosPage() {
                     />
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-300">
                     <input
                       type="checkbox"
@@ -587,6 +599,28 @@ export default function HypotheticalScenariosPage() {
                       className="accent-amber-400"
                     />
                     Include Kings
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300">
+                    Promo:
+                    <select
+                      value={boardState.promotionPiece ?? "q"}
+                      onChange={(e) => {
+                        const promo = e.target.value as PieceType;
+                        setHistory((prev) =>
+                          prev.map((entry, idx) =>
+                            idx === historyIdx
+                              ? { ...entry, state: { ...entry.state, promotionPiece: promo } }
+                              : entry
+                          )
+                        );
+                      }}
+                      className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-white outline-none"
+                    >
+                      <option value="q" className="bg-slate-900">Queen</option>
+                      <option value="a" className="bg-slate-900">Amazon</option>
+                      <option value="c" className="bg-slate-900">Chancellor</option>
+                      <option value="h" className="bg-slate-900">Archbishop</option>
+                    </select>
                   </label>
                   <button
                     type="button"
