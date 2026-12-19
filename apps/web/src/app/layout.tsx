@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { AuthProvider } from "@/components/AuthContext";
 import { AppThemeShell } from "@/components/AppThemeShell";
+import { BackendStatusBanner } from "@/components/BackendStatusBanner";
 import { Navbar } from "@/components/Navbar";
 import { PresenceAndInvitesProvider } from "@/components/PresenceAndInvitesProvider";
 import { ThemeProvider } from "@/components/ThemeContext";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <PresenceAndInvitesProvider>
             <ThemeProvider>
               <AppThemeShell>
+                <BackendStatusBanner />
                 <Navbar />
                 <main className="pb-20 md:pb-8">{children}</main>
               </AppThemeShell>

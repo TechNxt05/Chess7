@@ -31,9 +31,20 @@ import { ensurePersonalPuzzlesTableExist, registerPersonalPuzzleRoutes } from ".
 
 const app = Fastify({ logger: true });
 
-const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
+const CORS_ORIGIN = (process.env.CORS_ORIGIN || "*").trim();
+const ALLOWED_ORIGINS =
+  CORS_ORIGIN === "*"
+    ? true
+    : Array.from(
+        new Set([
+          ...CORS_ORIGIN.split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean),
+          "https://chess7-one.vercel.app",
+          "http://localhost:3000",
+        ])
+      );
 await app.register(cors, {
-  origin: CORS_ORIGIN === "*" ? true : CORS_ORIGIN.split(","),
+  origin: ALLOWED_ORIGINS,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   credentials: true,
 });
 
@@ -1091,7 +1102,7 @@ app.post("/api/tournaments/:id/join", async (req, reply) => {
 // Socket.IO Real-Time Server
 const io = new Server(app.server, {
   cors: {
-    origin: CORS_ORIGIN === "*" ? true : CORS_ORIGIN.split(","),
+    origin: ALLOWED_ORIGINS,
     credentials: true,
   },
 });
