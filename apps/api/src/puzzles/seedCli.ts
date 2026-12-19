@@ -1,9 +1,11 @@
 import { ensureCustomBotsTableExist } from "../dna/routes.js";
 import { ensureRepertoireTablesExist } from "../repertoires/routes.js";
+import { ensurePersonalPuzzlesTableExist } from "./personalRoutes.js";
 import { importLichessCsvFile, seedCuratedPuzzles } from "./importLichessCsv.js";
 
 await ensureRepertoireTablesExist();
 await ensureCustomBotsTableExist();
+await ensurePersonalPuzzlesTableExist();
 
 const csvPath = process.argv[2];
 const limit = Number(process.argv[3]) || 5000;

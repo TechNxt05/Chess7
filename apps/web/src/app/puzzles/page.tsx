@@ -20,13 +20,14 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
+import { PersonalPuzzlesPanel } from "@/components/PersonalPuzzlesPanel";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
 import { playChessSound } from "@/lib/sound";
 
 type PuzzleDifficulty = "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "MASTER";
 type PuzzleRushMode = "RUSH_3M" | "RUSH_5M" | "SURVIVAL" | "SPEEDRUN";
-type ArenaTab = "LIBRARY" | PuzzleRushMode | "LEADERBOARD";
+type ArenaTab = "LIBRARY" | PuzzleRushMode | "LEADERBOARD" | "PERSONAL";
 
 interface TacticalPuzzle {
   id: string;
@@ -338,7 +339,7 @@ export default function PuzzlesPage() {
 
   // Rush / Survival / Speedrun Clock Tick
   useEffect(() => {
-    if (!rushActive || tab === "LIBRARY" || tab === "LEADERBOARD") return;
+    if (!rushActive || tab === "LIBRARY" || tab === "LEADERBOARD" || tab === "PERSONAL") return;
     const mode = tab;
     const limitMs =
       mode === "RUSH_3M" ? 180_000 : mode === "RUSH_5M" ? 300_000 : null;
@@ -457,7 +458,7 @@ export default function PuzzlesPage() {
       recordLibraryAttempt(true);
       return;
     }
-    if (rushActive && tab !== "LEADERBOARD") {
+    if (rushActive && tab !== "LEADERBOARD" && tab !== "PERSONAL") {
       const nextScore = rushScore + 1;
       const nextStreak = rushStreak + 1;
       const nextBest = Math.max(rushBestStreak, nextStreak);
@@ -585,7 +586,7 @@ export default function PuzzlesPage() {
         actionTimerRef.current = setTimeout(() => {
           setSquareBadge(null);
           setIsReplying(false);
-          if (nextStrikes >= maxStrikes) {
+          if (nextStrikes >= maxStrikes && tab !== "PERSONAL") {
             finishRushSession(
               tab,
               rushScore,
@@ -598,7 +599,7 @@ export default function PuzzlesPage() {
           } else {
             // Advance to next puzzle in Rush/Speedrun on strike
             const nextIdx = idx + 1;
-            if (nextIdx >= puzzles.length) {
+            if (nextIdx >= puzzles.length && tab !== "PERSONAL") {
               finishRushSession(
                 tab,
                 rushScore,
@@ -711,9 +712,23 @@ export default function PuzzlesPage() {
         >
           <Trophy className="h-3.5 w-3.5" /> Leaderboards
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setRushActive(false);
+            setTab("PERSONAL");
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition ${
+            tab === "PERSONAL" ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-cyan-300 hover:bg-white/20"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" /> My Mistakes
+        </button>
       </div>
 
-      {tab === "LEADERBOARD" ? (
+      {tab === "PERSONAL" ? (
+        <PersonalPuzzlesPanel />
+      ) : tab === "LEADERBOARD" ? (
         <div className="space-y-4 rounded-3xl bg-slate-900/70 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="flex items-center gap-2 text-lg font-black text-white">

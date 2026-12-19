@@ -27,6 +27,7 @@ import { ensurePuzzlesSeeded } from "./puzzles/importLichessCsv.js";
 import { registerPuzzleRoutes } from "./puzzles/routes.js";
 import { ensureRepertoireTablesExist, registerRepertoireRoutes } from "./repertoires/routes.js";
 import { ensureCustomBotsTableExist, registerDnaAndCustomBotRoutes } from "./dna/routes.js";
+import { ensurePersonalPuzzlesTableExist, registerPersonalPuzzleRoutes } from "./puzzles/personalRoutes.js";
 
 const app = Fastify({ logger: true });
 
@@ -1646,9 +1647,11 @@ await registerLabRoutes(app, io);
 await registerPuzzleRoutes(app);
 await registerRepertoireRoutes(app);
 await registerDnaAndCustomBotRoutes(app);
+await registerPersonalPuzzleRoutes(app);
 void ensurePuzzlesSeeded();
 void ensureRepertoireTablesExist();
 void ensureCustomBotsTableExist();
+void ensurePersonalPuzzlesTableExist();
 
 const PORT = Number(process.env.PORT || 4001);
 await app.listen({ port: PORT, host: "0.0.0.0" });

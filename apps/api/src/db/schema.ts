@@ -450,3 +450,34 @@ export const customBots = pgTable(
     index("custom_bots_public_idx").on(table.isPublic),
   ]
 );
+
+export const personalPuzzles = pgTable(
+  "personal_puzzles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sourceGameId: text("source_game_id"),
+    sourceLabel: text("source_label").notNull(),
+    ply: integer("ply").default(0).notNull(),
+    title: text("title").notNull(),
+    theme: text("theme").default("tactic").notNull(),
+    difficulty: text("difficulty").default("INTERMEDIATE").notNull(),
+    rating: integer("rating").default(1400).notNull(),
+    fen: text("fen").notNull(),
+    playedSan: text("played_san").notNull(),
+    solutionUci: jsonb("solution_uci").$type<string[]>().notNull(),
+    solutionSan: jsonb("solution_san").$type<string[]>().notNull(),
+    evalGapCp: integer("eval_gap_cp").default(0).notNull(),
+    explanation: text("explanation").notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    solvedCount: integer("solved_count").default(0).notNull(),
+    lastSolvedAt: timestamp("last_solved_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("personal_puzzles_user_idx").on(table.userId),
+    index("personal_puzzles_user_fen_idx").on(table.userId, table.fen),
+  ]
+);
