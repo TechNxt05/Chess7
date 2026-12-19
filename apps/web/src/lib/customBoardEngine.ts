@@ -386,7 +386,33 @@ export function generateLegalCustomMoves(state: CustomBoardState): CustomMove[] 
   return legal;
 }
 
-export function getCustomGameStatus(state: CustomBoardState): {
+export function getCustomPositionKey(state: CustomBoardState): string {
+  const rows: string[] = [];
+  for (let r = 0; r < state.size; r++) {
+    let line = "";
+    let empty = 0;
+    for (let c = 0; c < state.size; c++) {
+      const p = state.grid[r][c];
+      if (!p) {
+        empty++;
+      } else {
+        if (empty > 0) {
+          line += String(empty);
+          empty = 0;
+        }
+        line += p.color === "w" ? p.type.toUpperCase() : p.type;
+      }
+    }
+    if (empty > 0) line += String(empty);
+    rows.push(line);
+  }
+  return `${rows.join("/")}:${state.turn}`;
+}
+
+export function getCustomGameStatus(
+  state: CustomBoardState,
+  positionCounts?: Record<string, number>
+): {
   over: boolean;
   winner: PieceColor | "DRAW" | null;
   reason: string | null;
@@ -403,6 +429,13 @@ export function getCustomGameStatus(state: CustomBoardState): {
   if (whitePieces === 0) return { over: true, winner: "b", reason: "All White pieces captured" };
   if (blackPieces === 0) return { over: true, winner: "w", reason: "All Black pieces captured" };
   if (state.halfmoveClock >= 100) return { over: true, winner: "DRAW", reason: "50-Move Rule" };
+
+  if (positionCounts) {
+    const key = getCustomPositionKey(state);
+    if ((positionCounts[key] ?? 0) >= 3) {
+      return { over: true, winner: "DRAW", reason: "Threefold Repetition" };
+    }
+  }
 
   const legal = generateLegalCustomMoves(state);
   if (legal.length === 0) {
@@ -421,21 +454,39 @@ export function getCustomGameStatus(state: CustomBoardState): {
 function evaluateCustomBoard(state: CustomBoardState): number {
   let score = 0;
   const center = (state.size - 1) / 2;
-  for (let r = 0; r < state.size; r++) {
-    for (let c = 0; c < state.size; c++) {
-      const p = state.grid[r][c];
-      if (!p) continue;
-      let val = PIECE_VALUES[p.type];
-      if (p.type === "p") {
-        // Encourage pawns to march toward promotion
-        const progress = p.color === "w" ? state.size - 1 - r : r;
-        val += progress * progress * 4;
-      } else if (p.type !== "k") {
-        const distCenter = Math.abs(r - center) + Math.abs(c - center);
-        val += Math.max(0, Math.round((state.size - distCenter) * 4));
+  const pieces = getSparsePieces(state);
+  const totalPieces = pieces.length;
+
+  for (const p of pieces) {
+    let val = PIECE_VALUES[p.type];
+    if (p.type === "p") {
+      // Realistic pawn advancement bonus (scales with board size, capped below minor piece)
+      const progressRatio = (p.color === "w" ? state.size - 1 - p.r : p.r) / Math.max(1, state.size - 1);
+      val += Math.round(progressRatio * progressRatio * 95);
+    } else if (p.type !== "k") {
+      const distCenter = Math.abs(p.r - center) + Math.abs(p.c - center);
+      val += Math.max(0, Math.round((state.size - distCenter) * 3));
+      // Encourage pieces to close distance to enemy pieces in endgames
+      if (totalPieces <= 14) {
+        let minD = Infinity;
+        for (const ep of pieces) {
+          if (ep.color === p.color) continue;
+          const d = Math.abs(p.r - ep.r) + Math.abs(p.c - ep.c);
+          if (d < minD) minD = d;
+        }
+        if (minD < Infinity) val += Math.max(0, (state.size * 2 - minD) * 2);
       }
-      score += p.color === "w" ? val : -val;
+    } else if (totalPieces <= 12) {
+      // Endgame King activity: approach enemy pawns/pieces instead of hiding in corner
+      let minD = Infinity;
+      for (const ep of pieces) {
+        if (ep.color === p.color || ep.type === "k") continue;
+        const d = Math.abs(p.r - ep.r) + Math.abs(p.c - ep.c);
+        if (d < minD) minD = d;
+      }
+      if (minD < Infinity) val += Math.max(0, (state.size * 2 - minD) * 3);
     }
+    score += p.color === "w" ? val : -val;
   }
   return state.turn === "w" ? score : -score;
 }
@@ -450,7 +501,8 @@ function orderMoves(moves: CustomMove[]): CustomMove[] {
 
 export function findBestCustomAlphaBetaMove(
   state: CustomBoardState,
-  timeBudgetMs = 400
+  timeBudgetMs = 400,
+  positionCounts?: Record<string, number>
 ): CustomSearchResult {
   if (state.size > 16) {
     return findBestLargeBoardMove(state);
@@ -458,13 +510,13 @@ export function findBestCustomAlphaBetaMove(
   const start = performance.now();
   const legal = orderMoves(generateLegalCustomMoves(state));
   if (legal.length === 0) {
-    const st = getCustomGameStatus(state);
+    const st = getCustomGameStatus(state, positionCounts);
     const cpWhite = st.winner === "w" ? 10000 : st.winner === "b" ? -10000 : 0;
     return { move: null, cpWhite, mate: st.reason === "Checkmate" ? 0 : null, depth: 0, engine: "NXN_ALPHA_BETA" };
   }
 
   let bestMove = legal[0];
-  let bestScore = -999999;
+  let bestScore = evaluateCustomBoard(state);
   let completedDepth = 1;
   let aborted = false;
 
@@ -500,8 +552,13 @@ export function findBestCustomAlphaBetaMove(
     const beta = 999999;
     for (const mv of legal) {
       const child = applyCustomMove(state, mv);
-      const val = -negamax(child, d - 1, -beta, -alpha);
+      let val = -negamax(child, d - 1, -beta, -alpha);
       if (aborted) break;
+      // Avoid repeating positions when ahead
+      if (positionCounts && val > 50) {
+        const cKey = getCustomPositionKey(child);
+        if ((positionCounts[cKey] ?? 0) >= 1) val -= 80;
+      }
       if (val > curBestVal) {
         curBestVal = val;
         curBest = mv;

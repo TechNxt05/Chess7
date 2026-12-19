@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SkipBack,
   SkipForward,
   Sparkles,
   Trash2,
@@ -25,6 +26,7 @@ import {
   findBestStockfish8x8Move,
   formatCustomMoveLabel,
   getCustomGameStatus,
+  getCustomPositionKey,
   isInCheck,
   type CustomBoardState,
   type CustomMove,
@@ -55,34 +57,52 @@ function cpToWhitePct(cp: number, mate: number | null): number {
   return Math.max(4, Math.min(96, 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1)));
 }
 
+interface HistoryEntry {
+  state: CustomBoardState;
+  lastMove: CustomMove | null;
+  evalCpWhite: number;
+  evalMate: number | null;
+  moveNotation?: string;
+}
+
 export default function HypotheticalScenariosPage() {
   const { soundPack } = useChess7Theme();
   const initialPreset = HYPOTHETICAL_PRESETS[0];
 
-  const [initialState, setInitialState] = useState<CustomBoardState>(() => initialPreset.build());
-  const [boardState, setBoardState] = useState<CustomBoardState>(() => initialPreset.build());
-  const [selectedBrush, setSelectedBrush] = useState<CustomPiece | "ERASE" | null>({
-    color: "w",
-    type: "q",
+  const [history, setHistory] = useState<HistoryEntry[]>(() => {
+    const start = initialPreset.build();
+    return [{ state: start, lastMove: null, evalCpWhite: 0, evalMate: null }];
   });
+  const [historyIdx, setHistoryIdx] = useState(0);
+
+  const [selectedBrush, setSelectedBrush] = useState<CustomPiece | "ERASE" | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [cinemaMode, setCinemaMode] = useState(false);
   const [moveDelayMs, setMoveDelayMs] = useState(350);
   const [thinkMs, setThinkMs] = useState(350);
-  const [lastMove, setLastMove] = useState<CustomMove | null>(null);
-  const [evalCpWhite, setEvalCpWhite] = useState(0);
-  const [evalMate, setEvalMate] = useState<number | null>(null);
-  const [moveLog, setMoveLog] = useState<string[]>([]);
   const [activeEngineLabel, setActiveEngineLabel] = useState("Stockfish 19 WASM");
 
-  // Custom Army Generator ("Make Any Scenario")
-  const [customSizeInput, setCustomSizeInput] = useState(64);
+  // Custom Army Generator ("Make Any Scenario") — string state so Backspace works cleanly
+  const [customSizeText, setCustomSizeText] = useState("64");
   const [armyWhiteType, setArmyWhiteType] = useState<PieceType>("q");
-  const [armyWhiteCount, setArmyWhiteCount] = useState(4);
+  const [armyWhiteCountText, setArmyWhiteCountText] = useState("4");
   const [armyBlackType, setArmyBlackType] = useState<PieceType>("p");
-  const [armyBlackCount, setArmyBlackCount] = useState(256);
+  const [armyBlackCountText, setArmyBlackCountText] = useState("256");
   const [armyIncludeKings, setArmyIncludeKings] = useState(true);
+
+  const currentEntry = history[historyIdx] ?? history[0];
+  const boardState = currentEntry.state;
+  const lastMove = currentEntry.lastMove;
+  const evalCpWhite = currentEntry.evalCpWhite;
+  const evalMate = currentEntry.evalMate;
+  const moveLog = history.slice(1, historyIdx + 1).map((h) => h.moveNotation ?? "");
+
+  const positionCounts: Record<string, number> = {};
+  for (let i = 0; i <= historyIdx; i++) {
+    const k = getCustomPositionKey(history[i].state);
+    positionCounts[k] = (positionCounts[k] ?? 0) + 1;
+  }
 
   // Canvas Video Recording (.webm)
   const boardCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -100,6 +120,13 @@ export default function HypotheticalScenariosPage() {
       if (recordRafRef.current) cancelAnimationFrame(recordRafRef.current);
     };
   }, []);
+
+  const resetHistoryWithBoard = (newStart: CustomBoardState) => {
+    setIsPlaying(false);
+    setSelectedBrush(null);
+    setHistory([{ state: cloneCustomBoard(newStart), lastMove: null, evalCpWhite: 0, evalMate: null }]);
+    setHistoryIdx(0);
+  };
 
   const toggleRecordCanvas = () => {
     if (isRecording && recorderRef.current) {
@@ -172,24 +199,24 @@ export default function HypotheticalScenariosPage() {
   };
 
   const generateCustomArmy = () => {
+    const parsedSize = Math.max(4, Math.min(256, Number(customSizeText) || 8));
+    const parsedW = Math.max(1, Math.min(512, Number(armyWhiteCountText) || 1));
+    const parsedB = Math.max(1, Math.min(512, Number(armyBlackCountText) || 1));
+    setCustomSizeText(String(parsedSize));
+    setArmyWhiteCountText(String(parsedW));
+    setArmyBlackCountText(String(parsedB));
     const built = buildArmyScenario({
-      size: customSizeInput,
+      size: parsedSize,
       whiteType: armyWhiteType,
-      whiteCount: armyWhiteCount,
+      whiteCount: parsedW,
       blackType: armyBlackType,
-      blackCount: armyBlackCount,
+      blackCount: parsedB,
       includeKings: armyIncludeKings,
     });
-    setIsPlaying(false);
-    setInitialState(cloneCustomBoard(built));
-    setBoardState(built);
-    setLastMove(null);
-    setMoveLog([]);
-    setEvalCpWhite(0);
-    setEvalMate(null);
+    resetHistoryWithBoard(built);
   };
 
-  const gameStatus = getCustomGameStatus(boardState);
+  const gameStatus = getCustomGameStatus(boardState, positionCounts);
   const material = computeMaterialScore(boardState);
   const useSf = canUseStockfish8x8(boardState);
   const checkColor: PieceColor | null = isInCheck(boardState, boardState.turn)
@@ -199,43 +226,32 @@ export default function HypotheticalScenariosPage() {
   const loadPreset = (presetId: string) => {
     const p = HYPOTHETICAL_PRESETS.find((x) => x.id === presetId);
     if (!p) return;
-    const built = p.build();
-    setIsPlaying(false);
-    setInitialState(cloneCustomBoard(built));
-    setBoardState(built);
-    setLastMove(null);
-    setMoveLog([]);
-    setEvalCpWhite(0);
-    setEvalMate(null);
+    setCustomSizeText(String(p.size));
+    resetHistoryWithBoard(p.build());
   };
 
   const changeBoardSize = (nextSize: number) => {
-    const empty = createEmptyCustomBoard(nextSize);
-    setIsPlaying(false);
-    setInitialState(cloneCustomBoard(empty));
-    setBoardState(empty);
-    setLastMove(null);
-    setMoveLog([]);
-    setEvalCpWhite(0);
-    setEvalMate(null);
+    setCustomSizeText(String(nextSize));
+    resetHistoryWithBoard(createEmptyCustomBoard(nextSize));
   };
 
   const handleSquarePaint = (r: number, c: number) => {
     if (isPlaying || selectedBrush === null) return;
-    setBoardState((prev) => {
-      const next = cloneCustomBoard(prev);
-      next.grid[r][c] = selectedBrush === "ERASE" ? null : { ...selectedBrush };
-      next.moveCount = 0;
-      next.halfmoveClock = 0;
-      setInitialState(cloneCustomBoard(next));
-      return next;
-    });
-    setLastMove(null);
-    setMoveLog([]);
+    const next = cloneCustomBoard(boardState);
+    next.grid[r][c] = selectedBrush === "ERASE" ? null : { ...selectedBrush };
+    next.moveCount = 0;
+    next.halfmoveClock = 0;
+    setHistory([{ state: next, lastMove: null, evalCpWhite: 0, evalMate: null }]);
+    setHistoryIdx(0);
   };
 
   const stepOneEngineMove = async (stateSnapshot: CustomBoardState): Promise<boolean> => {
-    const st = getCustomGameStatus(stateSnapshot);
+    if (historyIdx < history.length - 1) {
+      setHistoryIdx((idx) => idx + 1);
+      return true;
+    }
+
+    const st = getCustomGameStatus(stateSnapshot, positionCounts);
     if (st.over) {
       setIsPlaying(false);
       return false;
@@ -253,11 +269,9 @@ export default function HypotheticalScenariosPage() {
       const res = sfEligible
         ? await findBestStockfish8x8Move(stateSnapshot, thinkMs)
         : await new Promise<ReturnType<typeof findBestCustomAlphaBetaMove>>((resolve) => {
-            setTimeout(() => resolve(findBestCustomAlphaBetaMove(stateSnapshot, thinkMs)), 16);
+            setTimeout(() => resolve(findBestCustomAlphaBetaMove(stateSnapshot, thinkMs, positionCounts)), 16);
           });
 
-      setEvalCpWhite(res.cpWhite);
-      setEvalMate(res.mate);
       if (!res.move) {
         setIsPlaying(false);
         return false;
@@ -265,14 +279,23 @@ export default function HypotheticalScenariosPage() {
 
       const movingPiece = stateSnapshot.grid[res.move.fromR][res.move.fromC];
       const nextState = applyCustomMove(stateSnapshot, res.move);
-      const nextStatus = getCustomGameStatus(nextState);
+      const nextKey = getCustomPositionKey(nextState);
+      const nextCounts = { ...positionCounts, [nextKey]: (positionCounts[nextKey] ?? 0) + 1 };
+      const nextStatus = getCustomGameStatus(nextState, nextCounts);
+      const notation = `${Math.floor(stateSnapshot.moveCount / 2) + 1}${stateSnapshot.turn === "w" ? "." : "..."} ${formatCustomMoveLabel(stateSnapshot.size, res.move, movingPiece)}`;
 
-      setBoardState(nextState);
-      setLastMove(res.move);
-      setMoveLog((prev) => [
-        ...prev,
-        `${Math.floor(stateSnapshot.moveCount / 2) + 1}${stateSnapshot.turn === "w" ? "." : "..."} ${formatCustomMoveLabel(stateSnapshot.size, res.move!, movingPiece)}`,
+      setHistory((prev) => [
+        ...prev.slice(0, historyIdx + 1),
+        {
+          state: nextState,
+          lastMove: res.move,
+          evalCpWhite: res.cpWhite,
+          evalMate: res.mate,
+          moveNotation: notation,
+        },
       ]);
+      setHistoryIdx((idx) => idx + 1);
+
       playChessSound(
         nextStatus.over && nextStatus.reason === "Checkmate"
           ? "checkmate"
@@ -408,21 +431,26 @@ export default function HypotheticalScenariosPage() {
             </button>
             <button
               type="button"
-              disabled={isPlaying || isThinking || gameStatus.over}
+              disabled={isPlaying || historyIdx <= 0}
+              onClick={() => setHistoryIdx((idx) => Math.max(0, idx - 1))}
+              className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-40"
+            >
+              <SkipBack className="h-3.5 w-3.5" /> Prev
+            </button>
+            <button
+              type="button"
+              disabled={isPlaying || isThinking || (historyIdx >= history.length - 1 && gameStatus.over)}
               onClick={() => void stepOneEngineMove(boardState)}
               className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-40"
             >
-              <SkipForward className="h-3.5 w-3.5" /> Step
+              <SkipForward className="h-3.5 w-3.5" /> Next
             </button>
             <button
               type="button"
               onClick={() => {
                 setIsPlaying(false);
-                setBoardState(cloneCustomBoard(initialState));
-                setLastMove(null);
-                setMoveLog([]);
-                setEvalCpWhite(0);
-                setEvalMate(null);
+                setHistory((prev) => [prev[0]]);
+                setHistoryIdx(0);
               }}
               className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
             >
@@ -469,10 +497,11 @@ export default function HypotheticalScenariosPage() {
                     type="number"
                     min={4}
                     max={256}
-                    value={customSizeInput}
-                    onChange={(e) => {
-                      const val = Math.max(4, Math.min(256, Number(e.target.value) || 8));
-                      setCustomSizeInput(val);
+                    value={customSizeText}
+                    onChange={(e) => setCustomSizeText(e.target.value)}
+                    onBlur={() => {
+                      const val = Math.max(4, Math.min(256, Number(customSizeText) || 8));
+                      setCustomSizeText(String(val));
                     }}
                     className="w-20 rounded-lg bg-white/10 px-2 py-1 text-right font-mono font-bold text-white outline-none"
                   />
@@ -483,7 +512,7 @@ export default function HypotheticalScenariosPage() {
                       key={sz}
                       type="button"
                       onClick={() => {
-                        setCustomSizeInput(sz);
+                        setCustomSizeText(String(sz));
                         changeBoardSize(sz);
                       }}
                       className={`rounded-lg px-2 py-1 font-black ${
@@ -521,9 +550,9 @@ export default function HypotheticalScenariosPage() {
                       type="number"
                       min={1}
                       max={512}
-                      value={armyWhiteCount}
-                      onChange={(e) => setArmyWhiteCount(Math.max(1, Math.min(512, Number(e.target.value) || 1)))}
-                      className="w-12 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
+                      value={armyWhiteCountText}
+                      onChange={(e) => setArmyWhiteCountText(e.target.value)}
+                      className="w-14 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
                     />
                   </div>
                   <div className="flex items-center gap-1 rounded-xl bg-white/5 p-1.5">
@@ -543,9 +572,9 @@ export default function HypotheticalScenariosPage() {
                       type="number"
                       min={1}
                       max={512}
-                      value={armyBlackCount}
-                      onChange={(e) => setArmyBlackCount(Math.max(1, Math.min(512, Number(e.target.value) || 1)))}
-                      className="w-12 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
+                      value={armyBlackCountText}
+                      onChange={(e) => setArmyBlackCountText(e.target.value)}
+                      className="w-14 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
                     />
                   </div>
                 </div>
@@ -564,7 +593,7 @@ export default function HypotheticalScenariosPage() {
                     onClick={generateCustomArmy}
                     className="rounded-xl bg-cyan-400 px-3 py-1.5 font-black text-slate-950 hover:bg-cyan-300"
                   >
-                    Generate {customSizeInput}×{customSizeInput} Battle
+                    Generate {customSizeText || 8}×{customSizeText || 8} Battle
                   </button>
                 </div>
               </div>
@@ -627,15 +656,26 @@ export default function HypotheticalScenariosPage() {
             <div className="space-y-2.5 rounded-3xl bg-slate-900/70 p-4 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-extrabold uppercase text-amber-300">
-                  Paint Pieces (Click Squares)
+                  {selectedBrush ? "Painting Active (Tap again to stop)" : "Paint Pieces (Select to enable)"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => changeBoardSize(boardState.size)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/30"
-                >
-                  <Trash2 className="h-3 w-3" /> Clear
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {selectedBrush && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBrush(null)}
+                      className="rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/20"
+                    >
+                      Done
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => changeBoardSize(boardState.size)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/30"
+                  >
+                    <Trash2 className="h-3 w-3" /> Clear
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-7 gap-1.5">
                 {PALETTE_PIECES.map((item, i) => {
@@ -648,7 +688,7 @@ export default function HypotheticalScenariosPage() {
                     <button
                       key={i}
                       type="button"
-                      onClick={() => setSelectedBrush(item.piece)}
+                      onClick={() => setSelectedBrush(active ? null : item.piece)}
                       className={`flex h-9 items-center justify-center rounded-xl text-xl transition ${
                         active
                           ? "bg-amber-400 text-slate-950"
@@ -661,7 +701,7 @@ export default function HypotheticalScenariosPage() {
                 })}
                 <button
                   type="button"
-                  onClick={() => setSelectedBrush("ERASE")}
+                  onClick={() => setSelectedBrush(selectedBrush === "ERASE" ? null : "ERASE")}
                   title="Erase Piece"
                   className={`flex h-9 items-center justify-center rounded-xl transition ${
                     selectedBrush === "ERASE"
