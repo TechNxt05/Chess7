@@ -70,6 +70,7 @@ const DROPDOWN_MENUS: Array<{
     items: [
       { href: "/analysis", label: "Analysis Studio", desc: "Stockfish 19 + Lichess + AI Coach" },
       { href: "/repertoires", label: "Repertoire Trainer", desc: "SM-2 spaced-repetition opening drill" },
+      { href: "/prep", label: "Opponent Prep", desc: "Public/PGN scouting vs Master DB" },
       { href: "/dna", label: "Chess DNA & Clones", desc: "Personal style profile & Clone Bots" },
       { href: "/vision", label: "Blindfold & Fog", desc: "Visualization, Fog-of-War & drills" },
       { href: "/puzzles", label: "Tactical Puzzles", desc: "Library, Rush, Survival & Speedrun" },
