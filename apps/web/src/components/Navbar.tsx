@@ -53,6 +53,7 @@ const DROPDOWN_MENUS: Array<{
     items: [
       { href: "/chess-lab", label: "Lab Overview", desc: "Model registry & health" },
       { href: "/chess-lab/compare", label: "Compare AIs", desc: "Multi-model consensus & arrows" },
+      { href: "/chess-lab/debate", label: "AI Debate Arena", desc: "3-round cross-model deliberation" },
       { href: "/chess-lab/play", label: "Play Against AI", desc: "Challenge lab models" },
       { href: "/chess-lab/battles", label: "AI Battles", desc: "Live AI-vs-AI matches" },
       { href: "/chess-lab/scenarios", label: "Hypotheticals (8×8–16×16)", desc: "4 Queens vs 20 Pawns & custom boards" },
