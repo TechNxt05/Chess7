@@ -188,6 +188,32 @@ body {
   box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.65);
 }
 
+/* Fix Chessground coordinate alignment so ranks (1-8) and files (A-H) sit inside their exact squares */
+.cg-wrap coords.ranks {
+  top: 0 !important;
+  left: 3px !important;
+  height: 100% !important;
+  width: 12px !important;
+}
+.cg-wrap coords.ranks coord {
+  transform: none !important;
+  display: flex;
+  align-items: flex-start;
+  padding-top: 2px;
+  line-height: 1;
+}
+.cg-wrap coords.files {
+  bottom: 2px !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 14px !important;
+  text-align: right !important;
+}
+.cg-wrap coords.files coord {
+  padding-right: 4px;
+  line-height: 1;
+}
+
 @keyframes floatPiece {
   0%, 100% {
     transform: translateY(0px) rotate(0deg);
