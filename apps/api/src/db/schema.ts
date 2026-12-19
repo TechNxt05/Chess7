@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -294,4 +295,84 @@ export const labReports = pgTable("lab_reports", {
   payloadJson: jsonb("payload_json").notNull(),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const puzzles = pgTable(
+  "puzzles",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    fen: text("fen").notNull(),
+    solutionUci: jsonb("solution_uci").$type<string[]>().notNull(),
+    rating: integer("rating").notNull(),
+    ratingDeviation: integer("rating_deviation").default(75).notNull(),
+    popularity: integer("popularity").default(100).notNull(),
+    themes: jsonb("themes").$type<string[]>().notNull(),
+    primaryTheme: text("primary_theme").notNull(),
+    difficulty: text("difficulty").notNull(), // BEGINNER, INTERMEDIATE, ADVANCED, MASTER
+    openingTags: text("opening_tags"),
+    source: text("source").default("LICHESS_CC0").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("puzzles_rating_idx").on(table.rating),
+    index("puzzles_primary_theme_idx").on(table.primaryTheme),
+    index("puzzles_difficulty_idx").on(table.difficulty),
+  ]
+);
+
+export const puzzleAttempts = pgTable(
+  "puzzle_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    puzzleId: text("puzzle_id")
+      .notNull()
+      .references(() => puzzles.id, { onDelete: "cascade" }),
+    solved: boolean("solved").notNull(),
+    attempts: integer("attempts").default(1).notNull(),
+    timeMs: integer("time_ms").default(0).notNull(),
+    ratingBefore: integer("rating_before").notNull(),
+    ratingAfter: integer("rating_after").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("puzzle_attempts_user_idx").on(table.userId),
+    index("puzzle_attempts_puzzle_idx").on(table.puzzleId),
+  ]
+);
+
+export const puzzleRushRuns = pgTable(
+  "puzzle_rush_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    playerName: text("player_name").notNull(),
+    mode: text("mode").notNull(), // RUSH_3M, RUSH_5M, SURVIVAL, SPEEDRUN
+    score: integer("score").notNull(),
+    bestStreak: integer("best_streak").default(0).notNull(),
+    strikes: integer("strikes").default(0).notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    highestPuzzleRating: integer("highest_puzzle_rating").default(1200).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("puzzle_rush_mode_score_idx").on(table.mode, table.score),
+  ]
+);
+
+export const puzzleUserStats = pgTable("puzzle_user_stats", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  rating: integer("rating").default(1200).notNull(),
+  currentStreak: integer("current_streak").default(0).notNull(),
+  bestStreak: integer("best_streak").default(0).notNull(),
+  totalSolved: integer("total_solved").default(0).notNull(),
+  totalAttempted: integer("total_attempted").default(0).notNull(),
+  bestRush3m: integer("best_rush_3m").default(0).notNull(),
+  bestRush5m: integer("best_rush_5m").default(0).notNull(),
+  bestSurvival: integer("best_survival").default(0).notNull(),
+  bestSpeedrun: integer("best_speedrun").default(0).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

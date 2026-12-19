@@ -23,6 +23,8 @@ import {
 } from "./db/schema.js";
 import { getAuthUser, hashPassword, signToken, verifyPassword, verifyToken } from "./lib/auth.js";
 import { registerLabRoutes } from "./lab/routes.js";
+import { ensurePuzzlesSeeded } from "./puzzles/importLichessCsv.js";
+import { registerPuzzleRoutes } from "./puzzles/routes.js";
 
 const app = Fastify({ logger: true });
 
@@ -1639,6 +1641,8 @@ io.on("connection", (socket) => {
 });
 
 await registerLabRoutes(app, io);
+await registerPuzzleRoutes(app);
+void ensurePuzzlesSeeded();
 
 const PORT = Number(process.env.PORT || 4001);
 await app.listen({ port: PORT, host: "0.0.0.0" });

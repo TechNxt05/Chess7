@@ -7,7 +7,8 @@
     "start": "node --env-file-if-exists=.env dist/index.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "seed:puzzles": "tsx --env-file-if-exists=.env src/puzzles/seedCli.ts"
   },
   "dependencies": {
     "@chess7/ai-orchestrator": "workspace:*",
