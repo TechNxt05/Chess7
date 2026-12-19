@@ -16,6 +16,7 @@ import { useChess7Theme } from "@/components/ThemeContext";
 import {
   HYPOTHETICAL_PRESETS,
   applyCustomMove,
+  buildArmyScenario,
   canUseStockfish8x8,
   cloneCustomBoard,
   computeMaterialScore,
@@ -75,8 +76,67 @@ export default function HypotheticalScenariosPage() {
   const [moveLog, setMoveLog] = useState<string[]>([]);
   const [activeEngineLabel, setActiveEngineLabel] = useState("Stockfish 19 WASM");
 
+  // Custom Army Generator ("Make Any Scenario")
+  const [customSizeInput, setCustomSizeInput] = useState(64);
+  const [armyWhiteType, setArmyWhiteType] = useState<PieceType>("q");
+  const [armyWhiteCount, setArmyWhiteCount] = useState(4);
+  const [armyBlackType, setArmyBlackType] = useState<PieceType>("p");
+  const [armyBlackCount, setArmyBlackCount] = useState(256);
+  const [armyIncludeKings, setArmyIncludeKings] = useState(true);
+
+  // Canvas Video Recording (.webm)
+  const boardCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+
   const runningRef = useRef(false);
   runningRef.current = isPlaying;
+
+  const toggleRecordCanvas = () => {
+    if (isRecording && recorderRef.current) {
+      recorderRef.current.stop();
+      setIsRecording(false);
+      return;
+    }
+    const canvas = boardCanvasRef.current;
+    if (!canvas || typeof MediaRecorder === "undefined") return;
+    const stream = canvas.captureStream(30);
+    const chunks: BlobPart[] = [];
+    const rec = new MediaRecorder(stream, { mimeType: "video/webm" });
+    rec.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
+    };
+    rec.onstop = () => {
+      const blob = new Blob(chunks, { type: "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `chess7-${boardState.size}x${boardState.size}-battle.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    recorderRef.current = rec;
+    rec.start();
+    setIsRecording(true);
+  };
+
+  const generateCustomArmy = () => {
+    const built = buildArmyScenario({
+      size: customSizeInput,
+      whiteType: armyWhiteType,
+      whiteCount: armyWhiteCount,
+      blackType: armyBlackType,
+      blackCount: armyBlackCount,
+      includeKings: armyIncludeKings,
+    });
+    setIsPlaying(false);
+    setInitialState(cloneCustomBoard(built));
+    setBoardState(built);
+    setLastMove(null);
+    setMoveLog([]);
+    setEvalCpWhite(0);
+    setEvalMate(null);
+  };
 
   const gameStatus = getCustomGameStatus(boardState);
   const material = computeMaterialScore(boardState);
@@ -132,7 +192,13 @@ export default function HypotheticalScenariosPage() {
     setIsThinking(true);
     try {
       const sfEligible = canUseStockfish8x8(stateSnapshot);
-      setActiveEngineLabel(sfEligible ? "Stockfish 19 WASM" : `${stateSnapshot.size}×${stateSnapshot.size} Alpha-Beta`);
+      setActiveEngineLabel(
+        sfEligible
+          ? "Stockfish 19 WASM"
+          : stateSnapshot.size > 16
+            ? `${stateSnapshot.size}×${stateSnapshot.size} Canvas Tactical`
+            : `${stateSnapshot.size}×${stateSnapshot.size} Alpha-Beta`
+      );
       const res = sfEligible
         ? await findBestStockfish8x8Move(stateSnapshot, thinkMs)
         : await new Promise<ReturnType<typeof findBestCustomAlphaBetaMove>>((resolve) => {
@@ -202,10 +268,10 @@ export default function HypotheticalScenariosPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black text-white sm:text-2xl">
-            Hypothetical Battle Studio (8×8 – 16×16)
+            Hypothetical Battle Studio (8×8 – 256×256)
           </h1>
           <p className="text-xs text-slate-400">
-            Build custom army battles (4 Queens vs 20 Pawns, 10×10, 16×16) and watch White AI vs Black AI play live.
+            Build any army battle (4 Queens vs 256 Pawns, 64×64, 256×256) and watch White AI vs Black AI play live.
           </p>
         </div>
         <button
@@ -261,6 +327,9 @@ export default function HypotheticalScenariosPage() {
                 lastMove={lastMove}
                 checkColor={checkColor}
                 onSquareClick={handleSquarePaint}
+                onCanvasReady={(c) => {
+                  boardCanvasRef.current = c;
+                }}
               />
             </div>
           </div>
@@ -307,6 +376,20 @@ export default function HypotheticalScenariosPage() {
             >
               <RotateCcw className="h-3.5 w-3.5" /> Reset Position
             </button>
+            {boardState.size > 16 && (
+              <button
+                type="button"
+                onClick={toggleRecordCanvas}
+                className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-black ${
+                  isRecording
+                    ? "bg-rose-500 text-white"
+                    : "bg-white/10 text-rose-300 hover:bg-white/20"
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                {isRecording ? "Stop & Save .webm" : "Record Video"}
+              </button>
+            )}
           </div>
         </div>
 
@@ -315,15 +398,31 @@ export default function HypotheticalScenariosPage() {
           <div className="min-w-0 space-y-4 lg:col-span-5">
             {/* Board Size & Speed */}
             <div className="space-y-3 rounded-3xl bg-slate-900/70 p-4 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-extrabold uppercase text-amber-300">Board Size</span>
-                <div className="flex gap-1.5">
-                  {[8, 10, 12, 16].map((sz) => (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold uppercase text-amber-300">Board Size (4×4 – 256×256)</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={256}
+                    value={customSizeInput}
+                    onChange={(e) => {
+                      const val = Math.max(4, Math.min(256, Number(e.target.value) || 8));
+                      setCustomSizeInput(val);
+                    }}
+                    className="w-20 rounded-lg bg-white/10 px-2 py-1 text-right font-mono font-bold text-white outline-none"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[8, 10, 12, 16, 32, 64, 128, 256].map((sz) => (
                     <button
                       key={sz}
                       type="button"
-                      onClick={() => changeBoardSize(sz)}
-                      className={`rounded-lg px-2.5 py-1 font-black ${
+                      onClick={() => {
+                        setCustomSizeInput(sz);
+                        changeBoardSize(sz);
+                      }}
+                      className={`rounded-lg px-2 py-1 font-black ${
                         boardState.size === sz
                           ? "bg-amber-400 text-slate-950"
                           : "bg-white/10 text-slate-300 hover:bg-white/20"
@@ -332,6 +431,77 @@ export default function HypotheticalScenariosPage() {
                       {sz}×{sz}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Custom Army Generator */}
+              <div className="space-y-2 border-t border-white/10 pt-2.5">
+                <div className="font-extrabold uppercase text-cyan-300">
+                  Custom Army Generator
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1 rounded-xl bg-white/5 p-1.5">
+                    <span className="font-bold text-white">♔</span>
+                    <select
+                      value={armyWhiteType}
+                      onChange={(e) => setArmyWhiteType(e.target.value as PieceType)}
+                      className="flex-1 bg-transparent text-xs font-bold text-white outline-none"
+                    >
+                      <option value="q" className="bg-slate-900">Queens</option>
+                      <option value="r" className="bg-slate-900">Rooks</option>
+                      <option value="b" className="bg-slate-900">Bishops</option>
+                      <option value="n" className="bg-slate-900">Knights</option>
+                      <option value="p" className="bg-slate-900">Pawns</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={512}
+                      value={armyWhiteCount}
+                      onChange={(e) => setArmyWhiteCount(Math.max(1, Math.min(512, Number(e.target.value) || 1)))}
+                      className="w-12 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 rounded-xl bg-white/5 p-1.5">
+                    <span className="font-bold text-slate-300">♚</span>
+                    <select
+                      value={armyBlackType}
+                      onChange={(e) => setArmyBlackType(e.target.value as PieceType)}
+                      className="flex-1 bg-transparent text-xs font-bold text-white outline-none"
+                    >
+                      <option value="p" className="bg-slate-900">Pawns</option>
+                      <option value="q" className="bg-slate-900">Queens</option>
+                      <option value="r" className="bg-slate-900">Rooks</option>
+                      <option value="b" className="bg-slate-900">Bishops</option>
+                      <option value="n" className="bg-slate-900">Knights</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={512}
+                      value={armyBlackCount}
+                      onChange={(e) => setArmyBlackCount(Math.max(1, Math.min(512, Number(e.target.value) || 1)))}
+                      className="w-12 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={armyIncludeKings}
+                      onChange={(e) => setArmyIncludeKings(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    Include Kings
+                  </label>
+                  <button
+                    type="button"
+                    onClick={generateCustomArmy}
+                    className="rounded-xl bg-cyan-400 px-3 py-1.5 font-black text-slate-950 hover:bg-cyan-300"
+                  >
+                    Generate {customSizeInput}×{customSizeInput} Battle
+                  </button>
                 </div>
               </div>
 

@@ -1,24 +1,32 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useChess7Theme } from "@/components/ThemeContext";
-import type { CustomBoardState, CustomMove } from "@/lib/customBoardEngine";
+import type { CustomBoardState, CustomMove, CustomPiece } from "@/lib/customBoardEngine";
 
 interface CustomGridBoardProps {
   state: CustomBoardState;
   lastMove?: CustomMove | null;
   checkColor?: "w" | "b" | null;
   onSquareClick?: (r: number, c: number) => void;
+  onCanvasReady?: (canvas: HTMLCanvasElement | null) => void;
 }
+
+const PIECE_KEYS = ["wK", "wQ", "wR", "wB", "wN", "wP", "bK", "bQ", "bR", "bB", "bN", "bP"];
 
 export function CustomGridBoard({
   state,
   lastMove = null,
   checkColor = null,
   onSquareClick,
+  onCanvasReady,
 }: CustomGridBoardProps) {
   const { theme, pieceStyleId, pieceFilter } = useChess7Theme();
   const { size, grid } = state;
+  const [isDragging, setIsDragging] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const spritesRef = useRef<Record<string, HTMLImageElement>>({});
+  const [spritesLoaded, setSpritesLoaded] = useState(0);
 
   const getPieceSrc = (color: "w" | "b", type: string) => {
     const code = `${color}${type.toUpperCase()}`;
@@ -28,9 +36,130 @@ export function CustomGridBoard({
     return `/pieces/royal-3d/${code}.svg`;
   };
 
+  useEffect(() => {
+    const stop = () => setIsDragging(false);
+    window.addEventListener("pointerup", stop);
+    return () => window.removeEventListener("pointerup", stop);
+  }, []);
+
+  // Preload SVG sprites for Canvas mode (size > 16)
+  useEffect(() => {
+    if (size <= 16) return;
+    let mounted = true;
+    for (const code of PIECE_KEYS) {
+      const img = new Image();
+      img.src = `/pieces/royal-3d/${code}.svg`;
+      img.onload = () => {
+        spritesRef.current[code] = img;
+        if (mounted) setSpritesLoaded((n) => n + 1);
+      };
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [size]);
+
+  useEffect(() => {
+    onCanvasReady?.(size > 16 ? canvasRef.current : null);
+  }, [size, onCanvasReady]);
+
+  // High-DPI HTML5 Canvas renderer for 24x24 .. 256x256
+  useEffect(() => {
+    if (size <= 16) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const pxSize = 1024;
+    if (canvas.width !== pxSize) canvas.width = pxSize;
+    if (canvas.height !== pxSize) canvas.height = pxSize;
+    const cell = pxSize / size;
+
+    // 1. Draw board squares
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const isLight = (r + c) % 2 === 0;
+        const isLast =
+          lastMove &&
+          ((lastMove.fromR === r && lastMove.fromC === c) ||
+            (lastMove.toR === r && lastMove.toC === c));
+        ctx.fillStyle = isLast ? theme.highlightLast : isLight ? theme.lightSq : theme.darkSq;
+        ctx.fillRect(c * cell, r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+
+    // 2. Draw pieces
+    for (let r = 0; r < size; r++) {
+      const row = grid[r];
+      for (let c = 0; c < size; c++) {
+        const p: CustomPiece | null = row[c];
+        if (!p) continue;
+        const x = c * cell;
+        const y = r * cell;
+
+        if (checkColor && p.type === "k" && p.color === checkColor) {
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(x, y, cell, cell);
+        }
+
+        const code = `${p.color}${p.type.toUpperCase()}`;
+        const sprite = spritesRef.current[code];
+        if (size <= 64 && sprite && sprite.complete) {
+          const pad = cell * 0.08;
+          ctx.drawImage(sprite, x + pad, y + pad, cell - pad * 2, cell - pad * 2);
+        } else {
+          // Ultra-crisp high-contrast token for 64x64 - 256x256
+          const radius = Math.max(1.6, cell * 0.42);
+          ctx.beginPath();
+          ctx.arc(x + cell / 2, y + cell / 2, radius, 0, Math.PI * 2);
+          ctx.fillStyle = p.color === "w" ? "#f8fafc" : "#0f172a";
+          ctx.fill();
+          ctx.lineWidth = Math.max(0.8, cell * 0.12);
+          ctx.strokeStyle =
+            p.type === "q"
+              ? "#f59e0b"
+              : p.type === "k"
+                ? "#ef4444"
+                : p.color === "w"
+                  ? "#334155"
+                  : "#e2e8f0";
+          ctx.stroke();
+        }
+      }
+    }
+  }, [size, grid, lastMove, checkColor, theme, spritesLoaded]);
+
+  if (size > 16) {
+    const handleCanvasPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const c = Math.max(0, Math.min(size - 1, Math.floor(((e.clientX - rect.left) / rect.width) * size)));
+      const r = Math.max(0, Math.min(size - 1, Math.floor(((e.clientY - rect.top) / rect.height) * size)));
+      onSquareClick?.(r, c);
+    };
+
+    return (
+      <div className={`relative aspect-square w-full max-w-[560px] overflow-hidden rounded-2xl shadow-2xl ${theme.borderClass}`}>
+        <canvas
+          ref={canvasRef}
+          onPointerDown={(e) => {
+            setIsDragging(true);
+            handleCanvasPointer(e);
+          }}
+          onPointerMove={(e) => {
+            if (isDragging) handleCanvasPointer(e);
+          }}
+          className="h-full w-full cursor-crosshair touch-none"
+        />
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`relative aspect-square w-full max-w-[540px] overflow-hidden rounded-2xl shadow-2xl ${theme.borderClass}`}
+      className={`relative aspect-square w-full max-w-[540px] select-none overflow-hidden rounded-2xl shadow-2xl ${theme.borderClass}`}
       style={{
         display: "grid",
         gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`,
@@ -49,7 +178,13 @@ export function CustomGridBoard({
             <button
               key={`${r}-${c}`}
               type="button"
-              onClick={() => onSquareClick?.(r, c)}
+              onPointerDown={() => {
+                setIsDragging(true);
+                onSquareClick?.(r, c);
+              }}
+              onPointerEnter={() => {
+                if (isDragging) onSquareClick?.(r, c);
+              }}
               style={{
                 backgroundColor: isCheckedKing
                   ? "#ef4444"

@@ -28,7 +28,7 @@ export interface CustomSearchResult {
   cpWhite: number; // positive = White advantage
   mate: number | null;
   depth: number;
-  engine: "STOCKFISH_19" | "NXN_ALPHA_BETA";
+  engine: "STOCKFISH_19" | "NXN_ALPHA_BETA" | "LARGE_TACTICAL";
 }
 
 export interface HypotheticalPreset {
@@ -452,6 +452,9 @@ export function findBestCustomAlphaBetaMove(
   state: CustomBoardState,
   timeBudgetMs = 400
 ): CustomSearchResult {
+  if (state.size > 16) {
+    return findBestLargeBoardMove(state);
+  }
   const start = performance.now();
   const legal = orderMoves(generateLegalCustomMoves(state));
   if (legal.length === 0) {
@@ -520,6 +523,166 @@ export function findBestCustomAlphaBetaMove(
     depth: completedDepth,
     engine: "NXN_ALPHA_BETA",
   };
+}
+
+interface SparsePiece {
+  r: number;
+  c: number;
+  color: PieceColor;
+  type: PieceType;
+}
+
+function getSparsePieces(state: CustomBoardState): SparsePiece[] {
+  const list: SparsePiece[] = [];
+  for (let r = 0; r < state.size; r++) {
+    const row = state.grid[r];
+    for (let c = 0; c < state.size; c++) {
+      const p = row[c];
+      if (p) list.push({ r, c, color: p.color, type: p.type });
+    }
+  }
+  return list;
+}
+
+export function findBestLargeBoardMove(state: CustomBoardState): CustomSearchResult {
+  const pieces = getSparsePieces(state);
+  const myPieces = pieces.filter((p) => p.color === state.turn);
+  const enemyPieces = pieces.filter((p) => p.color !== state.turn);
+  const opp: PieceColor = state.turn === "w" ? "b" : "w";
+
+  // Compute net material evaluation for eval bar
+  let matDiff = 0;
+  for (const p of pieces) {
+    if (p.type === "k") continue;
+    matDiff += p.color === "w" ? PIECE_VALUES[p.type] : -PIECE_VALUES[p.type];
+  }
+
+  const legal = generateLegalCustomMoves(state);
+  if (legal.length === 0) {
+    const st = getCustomGameStatus(state);
+    const cpWhite = st.winner === "w" ? 10000 : st.winner === "b" ? -10000 : 0;
+    return {
+      move: null,
+      cpWhite,
+      mate: st.reason === "Checkmate" ? 0 : null,
+      depth: 0,
+      engine: "LARGE_TACTICAL",
+    };
+  }
+
+  // Sample if branching factor is huge (e.g., 256x256 with multiple Queens)
+  const sorted = orderMoves(legal);
+  const candidates = sorted.length > 260 ? sorted.slice(0, 260) : sorted;
+
+  let bestMove = candidates[0];
+  let bestHeuristic = -Infinity;
+
+  // Precompute enemy positions for fast distance-to-target hunting
+  const enemyCount = enemyPieces.length;
+  for (const mv of candidates) {
+    const moving = state.grid[mv.fromR][mv.fromC];
+    if (!moving) continue;
+
+    let h = 0;
+    if (mv.captured) {
+      h += PIECE_VALUES[mv.captured.type] * 12;
+    }
+    if (mv.promotion) {
+      h += 950;
+    }
+
+    // Distance to nearest enemy piece (so Queens/Rooks actively hunt down 256 pawns!)
+    if (enemyCount > 0) {
+      let minDist = Infinity;
+      const sampleStep = enemyCount > 40 ? Math.ceil(enemyCount / 40) : 1;
+      for (let i = 0; i < enemyCount; i += sampleStep) {
+        const ep = enemyPieces[i];
+        const d = Math.abs(mv.toR - ep.r) + Math.abs(mv.toC - ep.c);
+        if (d < minDist) minDist = d;
+      }
+      const prevDist = (() => {
+        let md = Infinity;
+        for (let i = 0; i < enemyCount; i += sampleStep) {
+          const ep = enemyPieces[i];
+          const d = Math.abs(mv.fromR - ep.r) + Math.abs(mv.fromC - ep.c);
+          if (d < md) md = d;
+        }
+        return md;
+      })();
+      h += (prevDist - minDist) * 18;
+    }
+
+    if (moving.type === "p") {
+      const progress = moving.color === "w" ? mv.fromR - mv.toR : mv.toR - mv.fromR;
+      h += progress * 25;
+    }
+
+    // Tactical safety check: avoid hanging a high-value piece to a pawn/minor capture
+    const nextState = applyCustomMove(state, mv);
+    if (isSquareAttacked(nextState.grid, nextState.size, mv.toR, mv.toC, opp)) {
+      const capturedVal = mv.captured ? PIECE_VALUES[mv.captured.type] : 0;
+      if (capturedVal < PIECE_VALUES[moving.type]) {
+        h -= PIECE_VALUES[moving.type] * 6;
+      }
+    }
+    if (isInCheck(nextState, opp)) {
+      h += 180;
+    }
+
+    // Small tie-breaker jitter among equal moves so battles stay dynamic
+    h += Math.random() * 4;
+    if (h > bestHeuristic) {
+      bestHeuristic = h;
+      bestMove = mv;
+    }
+  }
+
+  return {
+    move: bestMove,
+    cpWhite: matDiff,
+    mate: null,
+    depth: 1,
+    engine: "LARGE_TACTICAL",
+  };
+}
+
+export function buildArmyScenario(opts: {
+  size: number;
+  whiteType: PieceType;
+  whiteCount: number;
+  blackType: PieceType;
+  blackCount: number;
+  includeKings: boolean;
+}): CustomBoardState {
+  const size = Math.max(4, Math.min(256, Math.round(opts.size)));
+  const s = createEmptyCustomBoard(size);
+
+  if (opts.includeKings) {
+    s.grid[0][Math.floor(size / 2)] = { color: "b", type: "k" };
+    s.grid[size - 1][Math.floor(size / 2)] = { color: "w", type: "k" };
+  }
+
+  // Place Black army from top rows downward
+  let bLeft = Math.max(0, Math.min(size * Math.floor(size / 2) - 1, opts.blackCount));
+  for (let r = 0; r < Math.floor(size / 2) && bLeft > 0; r++) {
+    for (let c = 0; c < size && bLeft > 0; c++) {
+      if (s.grid[r][c]) continue;
+      s.grid[r][c] = { color: "b", type: opts.blackType };
+      bLeft--;
+    }
+  }
+
+  // Place White army from bottom rows upward
+  let wLeft = Math.max(0, Math.min(size * Math.floor(size / 2) - 1, opts.whiteCount));
+  for (let r = size - 1; r >= Math.ceil(size / 2) && wLeft > 0; r--) {
+    for (let c = 0; c < size && wLeft > 0; c++) {
+      if (s.grid[r][c]) continue;
+      s.grid[r][c] = { color: "w", type: opts.whiteType };
+      wLeft--;
+    }
+  }
+
+  return s;
 }
 
 export async function findBestStockfish8x8Move(
@@ -709,5 +872,35 @@ export const HYPOTHETICAL_PRESETS: HypotheticalPreset[] = [
       }
       return s;
     },
+  },
+  {
+    id: "64x64-4q-256p",
+    title: "64×64: 4 Queens vs 256 Pawns",
+    subtitle: "64×64 • 4,096 Squares Canvas Arena",
+    size: 64,
+    build: () =>
+      buildArmyScenario({
+        size: 64,
+        whiteType: "q",
+        whiteCount: 4,
+        blackType: "p",
+        blackCount: 256,
+        includeKings: true,
+      }),
+  },
+  {
+    id: "256x256-mega",
+    title: "256×256: 8 Queens vs 256 Pawns",
+    subtitle: "256×256 • 65,536 Squares Ultra Arena",
+    size: 256,
+    build: () =>
+      buildArmyScenario({
+        size: 256,
+        whiteType: "q",
+        whiteCount: 8,
+        blackType: "p",
+        blackCount: 256,
+        includeKings: false,
+      }),
   },
 ];
