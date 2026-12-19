@@ -422,3 +422,31 @@ export const repertoireCards = pgTable(
     index("repertoire_cards_user_idx").on(table.userId),
   ]
 );
+
+export const customBots = pgTable(
+  "custom_bots",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ownerUsername: text("owner_username").notNull(),
+    name: text("name").notNull(),
+    avatar: text("avatar").default("🧬").notNull(),
+    elo: integer("elo").default(1400).notNull(),
+    skill: integer("skill").default(9).notNull(),
+    style: text("style").default("BALANCED").notNull(),
+    thinkMs: integer("think_ms").default(380).notNull(),
+    gamesAnalyzed: integer("games_analyzed").default(0).notNull(),
+    isPublic: boolean("is_public").default(false).notNull(),
+    bio: text("bio").notNull(),
+    openingBookJson: jsonb("opening_book_json").$type<string[][]>().notNull(),
+    dnaJson: jsonb("dna_json").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("custom_bots_owner_idx").on(table.ownerId),
+    index("custom_bots_public_idx").on(table.isPublic),
+  ]
+);

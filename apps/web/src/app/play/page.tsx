@@ -43,6 +43,7 @@ import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel"
 import { usePresence } from "@/components/PresenceAndInvitesProvider";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
+import { customBotToChess7Bot, type CustomBotRecord } from "@/lib/chessDna";
 import { BOT_TIER_META, CHESS7_BOTS, type BotTier, type Chess7Bot } from "@/lib/bots";
 import {
   getPersonalityBotMove,
@@ -124,6 +125,8 @@ function PlayPageContent() {
   const [showBestArrow, setShowBestArrow] = useState(true);
   const [showBotSetupModal, setShowBotSetupModal] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
+  const [customBots, setCustomBots] = useState<Chess7Bot[]>([]);
+  const [showCloneTab, setShowCloneTab] = useState(false);
 
   const default1500Bot =
     CHESS7_BOTS.find((b) => b.id === "captain-cool") ?? CHESS7_BOTS[0];
@@ -138,10 +141,36 @@ function PlayPageContent() {
   }, []);
 
   useEffect(() => {
+    const customBotId = search.get("customBotId");
+    void apiFetch<{ bots: CustomBotRecord[] }>("/api/bots/custom")
+      .then((res) => {
+        const mapped = (res.bots ?? []).map(customBotToChess7Bot);
+        setCustomBots(mapped);
+        if (customBotId) {
+          const found = mapped.find((b) => b.id === `custom-${customBotId}`);
+          if (found) {
+            setSelectedBot(found);
+            setShowCloneTab(true);
+            setShowBotSetupModal(false);
+            setMode("BOT");
+            startLocalGame("BOT", "standard", liveAnalysisEnabled, undefined, found, humanColor);
+          }
+        }
+      })
+      .catch(() => {
+        // ignore offline
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  useEffect(() => {
     const m = search.get("mode");
+    const customBotId = search.get("customBotId");
     if (m === "bot") {
       setMode("BOT");
-      setShowBotSetupModal(true);
+      if (!customBotId) {
+        setShowBotSetupModal(true);
+      }
     } else if (m === "pass") {
       setMode("PASS_PLAY");
     }
@@ -1350,24 +1379,45 @@ function PlayPageContent() {
                       key={t}
                       type="button"
                       onClick={() => {
+                        setShowCloneTab(false);
                         setBotTier(t);
                         const first = CHESS7_BOTS.find((b) => b.tier === t);
                         if (first) setSelectedBot(first);
                       }}
                       className={`rounded-lg px-2.5 py-1.5 font-bold ${
-                        botTier === t ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
+                        !showCloneTab && botTier === t ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
                       }`}
                     >
                       {t}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCloneTab(true);
+                      if (customBots[0]) setSelectedBot(customBots[0]);
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 font-bold ${
+                      showCloneTab ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-cyan-300"
+                    }`}
+                  >
+                    🧬 CLONES ({customBots.length})
+                  </button>
                 </div>
               </div>
 
               <div>
                 <div className="mb-1.5 font-bold uppercase text-slate-400">Select Opponent</div>
                 <div className="grid max-h-44 gap-1.5 overflow-y-auto pr-1">
-                  {CHESS7_BOTS.filter((b) => b.tier === botTier).map((b) => (
+                  {showCloneTab && customBots.length === 0 ? (
+                    <div className="rounded-xl bg-white/5 p-3 text-center text-slate-400">
+                      No Clone Bots yet.{" "}
+                      <Link href="/dna" className="font-bold text-cyan-300 underline">
+                        Build your Clone Bot in Chess DNA
+                      </Link>
+                    </div>
+                  ) : (
+                    (showCloneTab ? customBots : CHESS7_BOTS.filter((b) => b.tier === botTier)).map((b) => (
                     <button
                       key={b.id}
                       type="button"
@@ -1386,7 +1436,8 @@ function PlayPageContent() {
                         {b.elo} Elo
                       </span>
                     </button>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 

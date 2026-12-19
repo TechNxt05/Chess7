@@ -70,6 +70,7 @@ const DROPDOWN_MENUS: Array<{
     items: [
       { href: "/analysis", label: "Analysis Studio", desc: "Stockfish 19 + Lichess + AI Coach" },
       { href: "/repertoires", label: "Repertoire Trainer", desc: "SM-2 spaced-repetition opening drill" },
+      { href: "/dna", label: "Chess DNA & Clones", desc: "Personal style profile & Clone Bots" },
       { href: "/puzzles", label: "Tactical Puzzles", desc: "Library, Rush, Survival & Speedrun" },
       { href: "/learn", label: "Mastery Academy", desc: "ECO openings & endgame drills" },
       { href: "/themes", label: "Themes & 3D Pieces", desc: "App, board & 3D character sets" },
