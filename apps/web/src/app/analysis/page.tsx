@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import {
@@ -9,15 +10,18 @@ import {
   getLegalDestsMap,
 } from "@chess7/chess-engine";
 import {
+  BookmarkPlus,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Copy,
   GitBranch,
   RotateCcw,
   Sparkles,
   Undo2,
 } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
 import { KeyMomentsCoach } from "@/components/KeyMomentsCoach";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
@@ -42,6 +46,7 @@ import {
   INITIAL_STANDARD_FEN,
   addOrFollowMove,
   createMoveTreeFromMoves,
+  exportMoveTreeToPgn,
   getLastNodeInLine,
   getLineFromNode,
   getPathToNode,
@@ -73,6 +78,35 @@ function AnalysisContent() {
     null
   );
   const [retryBadge, setRetryBadge] = useState<SquareBadge | null>(null);
+
+  // Save Branch Tree as Repertoire
+  const [repName, setRepName] = useState("");
+  const [repSide, setRepSide] = useState<"w" | "b">("w");
+  const [repStatus, setRepStatus] = useState<string | null>(null);
+
+  const handleSaveRepertoire = async () => {
+    setRepStatus(null);
+    const pgn = exportMoveTreeToPgn(moveTree);
+    if (!pgn) {
+      setRepStatus("Play or load moves first.");
+      return;
+    }
+    try {
+      await apiFetch("/api/repertoires", {
+        method: "POST",
+        body: JSON.stringify({
+          name: repName.trim() || opening?.name || "My Opening Repertoire",
+          side: repSide,
+          tree: moveTree,
+          pgn,
+        }),
+      });
+      setRepStatus("Saved to Repertoire Trainer!");
+      setRepName("");
+    } catch (err) {
+      setRepStatus(err instanceof Error ? err.message : "Login required to save repertoire.");
+    }
+  };
 
   const currentNode = moveTree.nodes[currentNodeId] ?? moveTree.nodes[moveTree.rootId];
   const lineNodes = useMemo(() => getLineFromNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
@@ -504,6 +538,58 @@ function AnalysisContent() {
               >
                 <ChevronLast className="h-4 w-4" />
               </button>
+            </div>
+
+            {/* Save MoveTree as Spaced-Repetition Repertoire */}
+            <div className="mt-3 space-y-2 border-t border-white/10 pt-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold uppercase text-cyan-300">
+                  Save Branches to Repertoire Trainer
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pgn = exportMoveTreeToPgn(moveTree);
+                    if (pgn) {
+                      void navigator.clipboard?.writeText(pgn);
+                      setRepStatus("Multi-branch PGN copied!");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/20"
+                >
+                  <Copy className="h-3 w-3" /> Copy PGN
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <input
+                  value={repName}
+                  onChange={(e) => setRepName(e.target.value)}
+                  placeholder="Repertoire name..."
+                  className="min-w-0 flex-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] text-white outline-none"
+                />
+                <select
+                  value={repSide}
+                  onChange={(e) => setRepSide(e.target.value as "w" | "b")}
+                  className="rounded-lg bg-slate-900 px-2 py-1.5 text-[11px] font-bold text-white outline-none"
+                >
+                  <option value="w">White</option>
+                  <option value="b">Black</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveRepertoire()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-400 px-3 py-1.5 text-[11px] font-black text-slate-950 hover:bg-cyan-300"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" /> Save
+                </button>
+                <Link
+                  href="/repertoires"
+                  className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-white/20"
+                >
+                  Train →
+                </Link>
+              </div>
+              {repStatus && <div className="text-[11px] font-bold text-emerald-300">{repStatus}</div>}
             </div>
           </div>
 

@@ -256,3 +256,35 @@ export function getTreeRows(tree: MoveTree): BranchRow[] {
   collectLine(tree.rootId, 0, true, "#e2e8f0", "green");
   return rows;
 }
+
+export function exportMoveTreeToPgn(tree: MoveTree): string {
+  function serializeFrom(nodeId: string, forceMoveNum: boolean): string {
+    const node = tree.nodes[nodeId];
+    if (!node || node.children.length === 0) return "";
+    const parts: string[] = [];
+    const mainChild = tree.nodes[node.children[0]];
+    if (!mainChild) return "";
+
+    if (mainChild.color === "w") {
+      parts.push(`${mainChild.moveNumber}. ${mainChild.san}`);
+    } else if (forceMoveNum) {
+      parts.push(`${mainChild.moveNumber}... ${mainChild.san}`);
+    } else {
+      parts.push(mainChild.san);
+    }
+
+    for (let i = 1; i < node.children.length; i++) {
+      const alt = tree.nodes[node.children[i]];
+      if (!alt) continue;
+      const altPrefix = `${alt.moveNumber}${alt.color === "w" ? "." : "..."} ${alt.san}`;
+      const altTail = serializeFrom(alt.id, alt.color === "w" ? false : true);
+      parts.push(`(${altTail ? `${altPrefix} ${altTail}` : altPrefix})`);
+    }
+
+    const cont = serializeFrom(mainChild.id, node.children.length > 1);
+    if (cont) parts.push(cont);
+    return parts.join(" ");
+  }
+
+  return serializeFrom(tree.rootId, true).trim();
+}

@@ -376,3 +376,49 @@ export const puzzleUserStats = pgTable("puzzle_user_stats", {
   bestSpeedrun: integer("best_speedrun").default(0).notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const repertoires = pgTable(
+  "repertoires",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    side: text("side").notNull(), // "w" | "b"
+    treeJson: jsonb("tree_json").notNull(),
+    pgn: text("pgn").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("repertoires_user_idx").on(table.userId)]
+);
+
+export const repertoireCards = pgTable(
+  "repertoire_cards",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    repertoireId: uuid("repertoire_id")
+      .notNull()
+      .references(() => repertoires.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    fenBefore: text("fen_before").notNull(),
+    expectedUci: text("expected_uci").notNull(),
+    expectedSan: text("expected_san").notNull(),
+    lineLabel: text("line_label").notNull(),
+    repetitions: integer("repetitions").default(0).notNull(),
+    intervalDays: real("interval_days").default(0).notNull(),
+    easeFactor: real("ease_factor").default(2.5).notNull(),
+    lapses: integer("lapses").default(0).notNull(),
+    lastCorrect: boolean("last_correct"),
+    dueAt: timestamp("due_at").defaultNow().notNull(),
+    lastReviewedAt: timestamp("last_reviewed_at"),
+  },
+  (table) => [
+    index("repertoire_cards_rep_due_idx").on(table.repertoireId, table.dueAt),
+    index("repertoire_cards_user_idx").on(table.userId),
+  ]
+);
