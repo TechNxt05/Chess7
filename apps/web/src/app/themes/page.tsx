@@ -35,7 +35,7 @@ export default function ThemesPage() {
   const [fen] = useState("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6">
+    <div className="mx-auto w-full max-w-7xl space-y-10 overflow-x-hidden px-4 py-8 sm:px-6">
       <div>
         <h1 className="text-2xl font-black sm:text-3xl">
           Chess7 App, Board &amp; 3D Piece Themes Studio
@@ -100,10 +100,10 @@ export default function ThemesPage() {
           </div>
         </div>
 
-        <div className="space-y-6 lg:col-span-7">
+        <div className="min-w-0 space-y-6 lg:col-span-7">
           <div>
             <h2 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-amber-400">
-              Board Themes (15)
+              Board Themes ({BOARD_THEMES.length})
             </h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {BOARD_THEMES.map((t) => {
@@ -113,7 +113,7 @@ export default function ThemesPage() {
                     key={t.id}
                     type="button"
                     onClick={() => applyThemePreset(t.id)}
-                    className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
+                    className={`flex w-full min-w-0 items-center gap-3 rounded-2xl border p-3 text-left transition ${
                       active
                         ? "border-amber-400 bg-amber-400/15"
                         : "border-white/10 bg-slate-900/60 hover:border-white/25"

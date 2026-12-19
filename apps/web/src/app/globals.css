@@ -144,6 +144,12 @@
   border-color: rgba(196, 181, 253, 0.55) !important;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   background-color: var(--bg-canvas);
   color: #f1f5f9;
@@ -173,6 +179,10 @@ body {
 
 /* Crisp Chessground Board Container */
 .cg-wrap {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1 / 1;
   border-radius: 0.75rem;
   overflow: hidden;
   box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.65);

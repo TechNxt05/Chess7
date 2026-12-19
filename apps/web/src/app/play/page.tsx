@@ -916,7 +916,7 @@ function PlayPageContent() {
             </div>
           </div>
 
-          <div className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:col-span-5">
+          <div className="min-w-0 space-y-4 rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:p-5 lg:col-span-5">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs font-bold uppercase text-amber-300">
