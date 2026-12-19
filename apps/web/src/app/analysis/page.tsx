@@ -22,14 +22,15 @@ import { Chess7Board } from "@/components/Chess7Board";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
 import {
   CLASSIFICATION_META,
-  fetchOpeningExplorer,
-  fetchSyzygyTablebase,
   formatEvalLabel,
   useChessAnalysis,
   type AnalysisEngineMode,
-  type ExplorerMove,
-  type TablebaseResult,
 } from "@/lib/chessAnalysis";
+import {
+  predictNextMoves,
+  type MovePredictionResult,
+  type PredictorRatingTier,
+} from "@/lib/movePredictor";
 import {
   INITIAL_STANDARD_FEN,
   addOrFollowMove,
@@ -52,8 +53,11 @@ function AnalysisContent() {
   const [flipped, setFlipped] = useState(false);
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
   const [pgnInput, setPgnInput] = useState("");
-  const [explorerMoves, setExplorerMoves] = useState<ExplorerMove[]>([]);
-  const [tablebase, setTablebase] = useState<TablebaseResult | null>(null);
+  const [predictorTier, setPredictorTier] = useState<PredictorRatingTier>("GM_2500");
+  const [predictorPlayer, setPredictorPlayer] = useState("");
+  const [showPredictorArrows, setShowPredictorArrows] = useState(false);
+  const [prediction, setPrediction] = useState<MovePredictionResult | null>(null);
+  const [predicting, setPredicting] = useState(false);
 
   const currentNode = moveTree.nodes[currentNodeId] ?? moveTree.nodes[moveTree.rootId];
   const lineNodes = useMemo(() => getLineFromNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
@@ -123,16 +127,20 @@ function AnalysisContent() {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchOpeningExplorer(displayFen).then((res) => {
-      if (!cancelled) setExplorerMoves(res?.moves?.slice(0, 6) ?? []);
-    });
-    void fetchSyzygyTablebase(displayFen).then((tb) => {
-      if (!cancelled) setTablebase(tb);
+    setPredicting(true);
+    void predictNextMoves(displayFen, {
+      tier: predictorTier,
+      playerUsername: predictorPlayer,
+    }).then((res) => {
+      if (!cancelled) {
+        setPrediction(res);
+        setPredicting(false);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [displayFen]);
+  }, [displayFen, predictorTier, predictorPlayer]);
 
   const playExploreMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
     const res = addOrFollowMove(moveTree, currentNode.id, { from, to, promotion });
@@ -149,9 +157,20 @@ function AnalysisContent() {
   const dests = getLegalDestsMap("standard", displayFen);
   const bestUci = currentEval?.bestMoveUci;
 
-  // Color-coded arrows for explored branches from the current position + Stockfish best move
+  // Color-coded arrows for explored branches, predictor probabilities, and Stockfish best move
   const arrows: Array<{ orig: string; dest: string; brush: string }> = [];
-  if (bestUci && bestUci.length >= 4) {
+  if (showPredictorArrows && prediction?.predictions.length) {
+    const predBrushes = ["green", "blue", "yellow"];
+    prediction.predictions.slice(0, 3).forEach((pm, i) => {
+      if (pm.uci.length >= 4) {
+        arrows.push({
+          orig: pm.uci.slice(0, 2),
+          dest: pm.uci.slice(2, 4),
+          brush: predBrushes[i % predBrushes.length],
+        });
+      }
+    });
+  } else if (bestUci && bestUci.length >= 4) {
     arrows.push({ orig: bestUci.slice(0, 2), dest: bestUci.slice(2, 4), brush: "green" });
   }
   currentNode.children.slice(1).forEach((childId, i) => {
@@ -447,65 +466,114 @@ function AnalysisContent() {
             </div>
           </div>
 
-          {/* Clickable Opening Explorer / Syzygy Tablebase to Test Alternate Moves */}
-          {tablebase ? (
-            <div className="rounded-2xl border border-purple-400/30 bg-purple-500/10 p-4 text-xs">
-              <div className="mb-2 font-extrabold uppercase text-purple-200">
-                Syzygy 7-Piece Tablebase (Click to Explore): {tablebase.category.toUpperCase()}
+          {/* Full-Match Human Move Predictor (Opening DB -> Lichess DB -> Syzygy -> Stockfish Softmax) */}
+          <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-extrabold uppercase text-amber-300">
+                  Next Move Predictor (Full Match)
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {predicting ? "Calculating probabilities..." : prediction?.sourceLabel ?? "Ready"}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {tablebase.moves.slice(0, 6).map((tm) => (
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { id: "CLUB_1400", label: "1400" },
+                    { id: "EXPERT_2000", label: "2000" },
+                    { id: "GM_2500", label: "2500+ GM" },
+                  ] as const
+                ).map((t) => (
                   <button
-                    key={tm.uci}
+                    key={t.id}
                     type="button"
-                    onClick={() =>
-                      playExploreMove(
-                        tm.uci.slice(0, 2),
-                        tm.uci.slice(2, 4),
-                        tm.uci[4] as "q" | "r" | "b" | "n" | undefined
-                      )
-                    }
-                    className="rounded-lg bg-white/10 px-2.5 py-1 font-bold text-white hover:bg-purple-400/30"
+                    onClick={() => setPredictorTier(t.id)}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-black ${
+                      predictorTier === t.id
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-white/10 text-slate-300 hover:bg-white/20"
+                    }`}
                   >
-                    {tm.san} ({tm.category})
+                    {t.label}
                   </button>
                 ))}
               </div>
             </div>
-          ) : explorerMoves.length > 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-xs">
-              <div className="mb-2 font-extrabold uppercase text-slate-400">
-                Lichess Masters Opening Explorer (Click a move to explore)
-              </div>
-              <div className="space-y-1.5">
-                {explorerMoves.map((em) => {
-                  const tot = Math.max(1, em.white + em.draws + em.black);
-                  return (
-                    <button
-                      key={em.uci}
-                      type="button"
-                      onClick={() =>
-                        playExploreMove(
-                          em.uci.slice(0, 2),
-                          em.uci.slice(2, 4),
-                          em.uci[4] as "q" | "r" | "b" | "n" | undefined
-                        )
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-white/10"
-                    >
-                      <span className="w-12 font-extrabold text-amber-300">{em.san}</span>
-                      <div className="flex h-2.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                        <div className="bg-white" style={{ width: `${(em.white / tot) * 100}%` }} />
-                        <div className="bg-slate-400" style={{ width: `${(em.draws / tot) * 100}%` }} />
-                        <div className="bg-slate-950" style={{ width: `${(em.black / tot) * 100}%` }} />
-                      </div>
-                      <span className="w-16 text-right text-[10px] text-slate-400">{tot} gms</span>
-                    </button>
-                  );
-                })}
-              </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={predictorPlayer}
+                onChange={(e) => setPredictorPlayer(e.target.value)}
+                placeholder="Optional Lichess player (e.g. DrNykterstein)"
+                className="min-w-0 flex-1 rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-white outline-none placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPredictorArrows((v) => !v)}
+                className={`rounded-lg px-2.5 py-1.5 text-[10px] font-black ${
+                  showPredictorArrows
+                    ? "bg-cyan-400 text-slate-950"
+                    : "bg-white/10 text-slate-300 hover:bg-white/20"
+                }`}
+              >
+                {showPredictorArrows ? "Prob Arrows: ON" : "Prob Arrows: OFF"}
+              </button>
             </div>
-          ) : null}
+
+            {(() => {
+              const actualNext = currentNode.children[0] ? moveTree.nodes[currentNode.children[0]] : null;
+              const matchIdx =
+                actualNext && prediction?.predictions
+                  ? prediction.predictions.findIndex((p) => p.uci === actualNext.uci)
+                  : -1;
+              if (!actualNext || matchIdx < 0) return null;
+              return (
+                <div className="rounded-xl bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-300">
+                  Actual move <strong>{actualNext.san}</strong> was #{matchIdx + 1} predicted (
+                  {prediction!.predictions[matchIdx].probability.toFixed(1)}%)
+                </div>
+              );
+            })()}
+
+            <div className="space-y-1.5">
+              {prediction?.predictions.length ? (
+                prediction.predictions.map((pm, idx) => (
+                  <button
+                    key={pm.uci}
+                    type="button"
+                    onClick={() =>
+                      playExploreMove(
+                        pm.uci.slice(0, 2),
+                        pm.uci.slice(2, 4),
+                        pm.uci[4] as "q" | "r" | "b" | "n" | undefined
+                      )
+                    }
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/10"
+                  >
+                    <span className="w-4 text-[10px] font-bold text-slate-500">#{idx + 1}</span>
+                    <span className="w-12 font-extrabold text-amber-300">{pm.san}</span>
+                    <div className="flex h-2.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className={idx === 0 ? "bg-emerald-400" : idx === 1 ? "bg-cyan-400" : "bg-amber-400"}
+                        style={{ width: `${Math.min(100, pm.probability)}%` }}
+                      />
+                    </div>
+                    <span className="w-12 text-right font-mono text-[11px] font-black text-white">
+                      {pm.probability.toFixed(1)}%
+                    </span>
+                    <span className="w-14 text-right font-mono text-[10px] text-slate-400">
+                      {pm.evalLabel ?? (pm.games ? `${pm.games}g` : "")}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <div className="text-[11px] text-slate-400">
+                  {predicting ? "Analyzing candidate moves..." : "No legal moves available."}
+                </div>
+              )}
+            </div>
+          </div>
 
           {/* PGN Import */}
           <div className="flex gap-2">
