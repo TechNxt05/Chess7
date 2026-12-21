@@ -260,6 +260,13 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                   ? "capture"
                   : null
             }
+            liveCoachTip={
+              room.status === "LIVE"
+                ? Object.values(myPocket).some((c) => c > 0)
+                  ? `You have pieces in your Reserve Pocket (from your teammate's captures on Board ${partnerBoardId})! Tap one, then tap any empty square to drop it.`
+                  : "Bughouse live! Any capture you make will transfer to your teammate's Reserve Pocket on the other board."
+                : null
+            }
           />
         </div>
       </div>

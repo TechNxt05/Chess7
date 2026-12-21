@@ -505,3 +505,70 @@ export const CHESS_LAB_SECTION_INFO: Record<
       "Challenge experimental Chess Lab engines, neural models, and custom AI personalities directly on the board.",
   },
 };
+
+export function getVariantLiveCoachTip(params: {
+  formatId: ChessFormatId;
+  moveCount: number;
+  lastSan?: string;
+  inCheck?: boolean;
+  checksWhite?: number;
+  checksBlack?: number;
+}): string | null {
+  const { formatId, moveCount, lastSan, inCheck, checksWhite = 0, checksBlack = 0 } = params;
+  const isCapture = Boolean(lastSan && lastSan.includes("x"));
+
+  switch (formatId) {
+    case "chess960":
+      if (moveCount === 0) {
+        return "Back-rank pieces have been shuffled! Check undefended pawns, and drag your King onto your Rook to castle.";
+      }
+      if (lastSan === "O-O" || lastSan === "O-O-O") {
+        return "Chess960 castling complete! Your King always lands on g1/c1 (g8/c8) and Rook on f1/d1 (f8/d8).";
+      }
+      return null;
+    case "crazyhouse":
+      if (isCapture) {
+        return "Captured piece added to your Reserve Pocket! Tap it anytime on your turn to drop it on an empty square.";
+      }
+      return null;
+    case "atomic":
+      if (isCapture) {
+        return "BOOM! That capture exploded all adjacent non-pawn pieces in a 3×3 radius.";
+      }
+      if (moveCount === 0) {
+        return "Atomic Chess: every capture triggers a 3×3 explosion. Never leave a piece next to your King undefended!";
+      }
+      return null;
+    case "threecheck":
+      if (inCheck || lastSan?.includes("+")) {
+        const maxChecks = Math.max(checksWhite, checksBlack);
+        return `Check! (${maxChecks}/3 checks so far) — reaching 3 checks wins the game immediately!`;
+      }
+      return null;
+    case "kingofthehill":
+      if (moveCount === 0) {
+        return "King of the Hill: move your King safely to e4, d4, e5, or d5 (or deliver checkmate) to win!";
+      }
+      return null;
+    case "antichess":
+      if (moveCount === 0) {
+        return "Antichess: captures are mandatory whenever available! Lose all your pieces or get stalemated to win.";
+      }
+      if (isCapture) {
+        return "Forced capture played! Keep forcing your opponent to take your pieces.";
+      }
+      return null;
+    case "horde":
+      if (moveCount === 0) {
+        return "Horde Chess: White pushes 36 pawns to checkmate Black; Black wins by capturing every single White piece.";
+      }
+      return null;
+    case "racingkings":
+      if (moveCount === 0) {
+        return "Racing Kings: checks are illegal! Sprint your King to the 8th rank first to win.";
+      }
+      return null;
+    default:
+      return null;
+  }
+}

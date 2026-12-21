@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
+import { getLegalDestsMap, getVariantLiveCoachTip, type Chess7GameState } from "@chess7/chess-engine";
 import { MobileBoard, type MobilePremove } from "../../src/components/MobileBoard";
 import { MobileShareModal } from "../../src/components/MobileShareModal";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
@@ -230,6 +230,12 @@ export default function MobileGameRoomScreen() {
               ? "move_played"
               : "turn_start"
         }
+        liveCoachTip={getVariantLiveCoachTip({
+          formatId: state.variant,
+          moveCount: state.moves.length,
+          lastSan: state.moves[state.moves.length - 1]?.san,
+          inCheck: state.inCheck,
+        })}
       />
       <View style={styles.playerBar}>
         <Text style={styles.playerName}>{topName}</Text>

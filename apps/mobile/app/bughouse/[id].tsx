@@ -189,6 +189,13 @@ export default function MobileBughouseRoomScreen() {
               ? "turn_start"
               : null
         }
+        liveCoachTip={
+          room.status === "LIVE"
+            ? Object.values(myPocket).some((c) => c > 0)
+              ? "You received pieces in your Reserve Pocket from your teammate's captures! Tap one, then pick an empty square to drop it."
+              : "Bughouse live! Any capture you make transfers directly to your teammate's Reserve Pocket on the other board."
+            : null
+        }
       />
 
       <View style={styles.row}>

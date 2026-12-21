@@ -3,7 +3,7 @@
 import React, { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
+import { getLegalDestsMap, getVariantLiveCoachTip, type Chess7GameState } from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Share2, Undo2, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
@@ -424,6 +424,12 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
                       ? "move_played"
                       : "turn_start"
                 }
+                liveCoachTip={getVariantLiveCoachTip({
+                  formatId: game.variant,
+                  moveCount: game.moves.length,
+                  lastSan: game.moves[game.moves.length - 1]?.san,
+                  inCheck: game.inCheck,
+                })}
                 compact
               />
               <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold">

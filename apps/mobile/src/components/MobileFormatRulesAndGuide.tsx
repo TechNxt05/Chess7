@@ -22,9 +22,11 @@ const AREA_LABELS: Record<GuideTargetArea, string> = {
 export function MobileFormatRulesAndGuide({
   formatId,
   triggerEvent,
+  liveCoachTip,
 }: {
   formatId: ChessFormatId;
   triggerEvent?: GuideTriggerEvent | null;
+  liveCoachTip?: string | null;
 }) {
   const spec = FORMAT_RULES[formatId] ?? FORMAT_RULES.standard;
 
@@ -32,6 +34,7 @@ export function MobileFormatRulesAndGuide({
   const [guideOpen, setGuideOpen] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [playCount, setPlayCount] = useState(1);
+  const [dismissedTip, setDismissedTip] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -68,6 +71,20 @@ export function MobileFormatRulesAndGuide({
       <TouchableOpacity style={styles.rulesBtn} onPress={() => setShowRules(true)}>
         <Text style={styles.rulesBtnText}>? Rules</Text>
       </TouchableOpacity>
+
+      {playCount <= 5 && liveCoachTip && liveCoachTip !== dismissedTip && (
+        <View style={[styles.coachBox, { borderColor: "#38bdf8" }]}>
+          <View style={styles.coachHeader}>
+            <Text style={[styles.areaBadge, { color: "#38bdf8", backgroundColor: "rgba(56, 189, 248, 0.16)" }]}>
+              Live Coach • Game {playCount}/5
+            </Text>
+            <TouchableOpacity onPress={() => setDismissedTip(liveCoachTip)}>
+              <Text style={styles.closeX}>✕</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.coachBody}>{liveCoachTip}</Text>
+        </View>
+      )}
 
       {guideOpen && currentStep && (
         <View style={styles.coachBox}>

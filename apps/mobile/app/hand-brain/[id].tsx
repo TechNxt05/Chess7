@@ -190,6 +190,19 @@ export default function MobileHandBrainRoomScreen() {
                 ? "turn_start"
                 : null
         }
+        liveCoachTip={
+          room.status === "LIVE"
+            ? isMyBrainTurn
+              ? "Your turn as Brain! Pick which piece type your Hand teammate must move."
+              : room.phase === "BRAIN" && room.turn === myColor
+                ? "Now your Brain teammate is choosing which piece type you must move..."
+                : isMyHandTurn && room.selectedPieceType
+                  ? `Your Brain called ${HAND_BRAIN_PIECE_LABELS[room.selectedPieceType]}! Only your ${HAND_BRAIN_PIECE_LABELS[room.selectedPieceType]}s can move.`
+                  : room.phase === "HAND" && room.turn === myColor
+                    ? "Now it's your Hand teammate's turn to play the move you called!"
+                    : null
+            : null
+        }
       />
 
       <View style={styles.clockBar}>

@@ -32,10 +32,12 @@ function readPlayCounts(): Record<string, number> {
 export function FormatRulesAndGuide({
   formatId,
   triggerEvent,
+  liveCoachTip,
   compact = false,
 }: {
   formatId: ChessFormatId;
   triggerEvent?: GuideTriggerEvent | null;
+  liveCoachTip?: string | null;
   compact?: boolean;
 }) {
   const spec = FORMAT_RULES[formatId] ?? FORMAT_RULES.standard;
@@ -44,6 +46,7 @@ export function FormatRulesAndGuide({
   const [guideOpen, setGuideOpen] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [playCount, setPlayCount] = useState(1);
+  const [dismissedTip, setDismissedTip] = useState<string | null>(null);
 
   // Increment play count once per format session; auto-show guide for first 5 plays
   useEffect(() => {
@@ -89,6 +92,27 @@ export function FormatRulesAndGuide({
         <HelpCircle className="h-3.5 w-3.5" />
         <span>Rules</span>
       </button>
+
+      {/* First-5-Plays Live Event Tip */}
+      {playCount <= 5 && liveCoachTip && liveCoachTip !== dismissedTip && (
+        <div className="fixed bottom-40 right-4 z-40 w-[310px] max-w-[calc(100vw-2rem)] rounded-2xl border border-cyan-400/50 bg-slate-950/95 p-3 shadow-2xl backdrop-blur-md md:bottom-44">
+          <div className="flex items-start justify-between gap-2">
+            <span className="rounded-full bg-cyan-400/20 px-2 py-0.5 text-[10px] font-black text-cyan-300">
+              Live Coach • Game {playCount}/5
+            </span>
+            <button
+              type="button"
+              onClick={() => setDismissedTip(liveCoachTip)}
+              className="text-slate-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-slate-100">
+            {liveCoachTip}
+          </p>
+        </div>
+      )}
 
       {/* First-5-Plays Interactive Coach Box */}
       {guideOpen && currentStep && (

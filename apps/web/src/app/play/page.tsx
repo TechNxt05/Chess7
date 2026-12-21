@@ -7,6 +7,7 @@ import {
   applyVariantMove,
   createInitialGameState,
   getLegalDestsMap,
+  getVariantLiveCoachTip,
   TIME_CONTROL_PRESETS,
   undoLastMove,
   VARIANT_META,
@@ -1025,6 +1026,12 @@ function PlayPageContent() {
                         ? "move_played"
                         : "turn_start"
                   }
+                  liveCoachTip={getVariantLiveCoachTip({
+                    formatId: localGame.variant,
+                    moveCount: localGame.moves.length,
+                    lastSan: localGame.moves[localGame.moves.length - 1]?.san,
+                    inCheck: localGame.inCheck,
+                  })}
                 />
                 <button
                   type="button"
