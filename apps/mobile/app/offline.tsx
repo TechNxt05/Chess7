@@ -4,6 +4,8 @@ import { useRouter } from "expo-router";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import { MobileBoard, type MobileSquareBadge } from "../src/components/MobileBoard";
+import { MobileShareModal } from "../src/components/MobileShareModal";
+import { WEB_BASE } from "../src/lib/api";
 import {
   MOBILE_BOT_PROFILES,
   pickOfflineBotMove,
@@ -19,6 +21,7 @@ export default function OfflineGameScreen() {
   const [humanColor, setHumanColor] = useState<"w" | "b">("w");
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
   const [badge, setBadge] = useState<MobileSquareBadge | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   const chess = useMemo(() => new Chess(fen), [fen]);
   const dests = useMemo(() => getLegalDestsMap("standard", fen), [fen]);
@@ -163,11 +166,33 @@ export default function OfflineGameScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.analyzeBtn, { flex: 1 }]}
-          onPress={() => router.push({ pathname: "/(tabs)/lab", params: { fen } })}
+          onPress={() => setShowShareModal(true)}
         >
-          <Text style={styles.analyzeText}>Analyze in Lab</Text>
+          <Text style={styles.analyzeText}>Share</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.analyzeBtn, { flex: 1 }]}
+          onPress={() => router.push({ pathname: "/import", params: { pgn: chess.pgn() } })}
+        >
+          <Text style={styles.analyzeText}>Analyze</Text>
         </TouchableOpacity>
       </View>
+
+      <MobileShareModal
+        visible={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        shareUrl={`${WEB_BASE}/analysis?pgn=${encodeURIComponent(chess.pgn())}`}
+        fen={fen}
+        whiteName={mode === "bot" && humanColor === "b" ? `Chess7 ${botLevel}` : "Player White"}
+        blackName={mode === "bot" && humanColor === "w" ? `Chess7 ${botLevel}` : "Player Black"}
+        result={chess.isCheckmate() ? (chess.turn() === "w" ? "0-1" : "1-0") : chess.isDraw() ? "1/2-1/2" : "*"}
+        moves={chess.history().map((san, idx) => ({
+          ply: idx + 1,
+          color: idx % 2 === 0 ? "w" : "b",
+          san,
+        }))}
+        currentPly={chess.history().length}
+      />
     </ScrollView>
   );
 }

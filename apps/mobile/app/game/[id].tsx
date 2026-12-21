@@ -3,6 +3,7 @@ import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
 import { MobileBoard, type MobilePremove } from "../../src/components/MobileBoard";
+import { MobileShareModal } from "../../src/components/MobileShareModal";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch, buildGameInviteUrl } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
@@ -29,6 +30,7 @@ export default function MobileGameRoomScreen() {
   const roleRef = useRef<"w" | "b" | "spectator">("spectator");
   roleRef.current = role;
   const [error, setError] = useState<string | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   const updatePremove = (next: MobilePremove | null) => {
     premoveRef.current = next;
@@ -277,11 +279,17 @@ export default function MobileGameRoomScreen() {
         )}
         <TouchableOpacity
           style={styles.actionBtn}
+          onPress={() => setShowShareModal(true)}
+        >
+          <Text style={styles.actionText}>Share</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.actionBtn}
           onPress={() =>
-            router.push({ pathname: "/(tabs)/lab", params: { fen: state.fen } })
+            router.push({ pathname: "/import", params: { pgn: state.pgn } })
           }
         >
-          <Text style={styles.actionText}>Analyze in Lab</Text>
+          <Text style={styles.actionText}>Analyze</Text>
         </TouchableOpacity>
       </View>
       {premove && (
@@ -291,6 +299,18 @@ export default function MobileGameRoomScreen() {
           </Text>
         </TouchableOpacity>
       )}
+      <MobileShareModal
+        visible={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        shareUrl={buildGameInviteUrl(state.id)}
+        fen={state.fen}
+        whiteName={state.whiteName}
+        blackName={state.blackName}
+        result={state.result}
+        variant={state.variant}
+        moves={state.moves}
+        currentPly={state.moves.length}
+      />
     </ScrollView>
   );
 }

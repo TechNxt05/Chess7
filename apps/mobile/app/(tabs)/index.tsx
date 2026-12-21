@@ -55,6 +55,29 @@ export default function HomeTab() {
         <Text style={styles.actionSub}>Paste any match link, PGN, FEN or share directly to Chess7</Text>
       </TouchableOpacity>
 
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Training, Arena &amp; Customization</Text>
+        <View style={styles.grid}>
+          {[
+            { route: "/repertoires", title: "Repertoires", sub: "SM-2 Recall" },
+            { route: "/endgames", title: "Endgames", sub: "Syzygy Drills" },
+            { route: "/vision", title: "Vision", sub: "Blind & Fog" },
+            { route: "/tournaments", title: "Tournaments", sub: "Arena / Swiss" },
+            { route: "/dna", title: "Chess DNA", sub: "Clone Bots" },
+            { route: "/themes", title: "Themes", sub: "3D & Sounds" },
+          ].map((item) => (
+            <TouchableOpacity
+              key={item.route}
+              style={styles.tile}
+              onPress={() => router.push(item.route as never)}
+            >
+              <Text style={styles.tileTc}>{item.title}</Text>
+              <Text style={styles.tileLabel}>{item.sub}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
       <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/friends")}>
         <Text style={styles.actionTitle}>Friends &amp; Universal Invite Links</Text>
         <Text style={styles.actionSub}>Share links that open in App or Web seamlessly</Text>

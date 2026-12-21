@@ -13,6 +13,7 @@ import { useLocalSearchParams } from "expo-router";
 import { Chess } from "chess.js";
 import { getLegalDestsMap, type ChessVariant } from "@chess7/chess-engine";
 import { MobileBoard } from "../src/components/MobileBoard";
+import { MobileShareModal } from "../src/components/MobileShareModal";
 import { apiFetch, WEB_BASE } from "../src/lib/api";
 
 interface TimelineStep {
@@ -141,6 +142,7 @@ export default function MobileImportAnalysisScreen() {
   const [loadedPgn, setLoadedPgn] = useState<string>("");
   const [flipped, setFlipped] = useState(false);
   const [cloudEval, setCloudEval] = useState<{ label: string; best?: string } | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   const importAndLoad = useCallback(async (raw: string, initialPly?: number) => {
     const trimmed = raw.trim();
@@ -359,17 +361,40 @@ export default function MobileImportAnalysisScreen() {
       )}
 
       {loadedPgn ? (
-        <TouchableOpacity
-          style={styles.webBtn}
-          onPress={() =>
-            void Linking.openURL(
-              `${WEB_BASE}/analysis?pgn=${encodeURIComponent(loadedPgn)}&ply=${currentPly}`
-            )
-          }
-        >
-          <Text style={styles.webBtnText}>Open Full Stockfish 19 Analysis on Web →</Text>
-        </TouchableOpacity>
+        <View style={styles.row}>
+          <TouchableOpacity
+            style={[styles.webBtn, { flex: 1 }]}
+            onPress={() => setShowShareModal(true)}
+          >
+            <Text style={styles.webBtnText}>Share Match</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.webBtn, { flex: 1 }]}
+            onPress={() =>
+              void Linking.openURL(
+                `${WEB_BASE}/analysis?pgn=${encodeURIComponent(loadedPgn)}&ply=${currentPly}`
+              )
+            }
+          >
+            <Text style={styles.webBtnText}>Full Web Analysis →</Text>
+          </TouchableOpacity>
+        </View>
       ) : null}
+
+      <MobileShareModal
+        visible={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        shareUrl={`${WEB_BASE}/analysis?pgn=${encodeURIComponent(loadedPgn)}`}
+        fen={currentStep.fen}
+        whiteName="White"
+        blackName="Black"
+        moves={timeline.slice(1).map((s, idx) => ({
+          ply: s.ply,
+          color: idx % 2 === 0 ? "w" : "b",
+          san: s.san,
+        }))}
+        currentPly={currentPly}
+      />
     </ScrollView>
   );
 }

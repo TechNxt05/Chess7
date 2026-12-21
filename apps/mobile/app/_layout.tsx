@@ -18,6 +18,12 @@ export default function RootLayout() {
         <Stack.Screen name="friend/add" options={{ title: "Friend Invite" }} />
         <Stack.Screen name="game/[id]" options={{ title: "Live Game" }} />
         <Stack.Screen name="import" options={{ title: "Analyze Match" }} />
+        <Stack.Screen name="repertoires" options={{ title: "Opening Repertoires" }} />
+        <Stack.Screen name="endgames" options={{ title: "Endgame University" }} />
+        <Stack.Screen name="vision" options={{ title: "Vision Training" }} />
+        <Stack.Screen name="tournaments" options={{ title: "Tournaments" }} />
+        <Stack.Screen name="dna" options={{ title: "Chess DNA & Clone Bots" }} />
+        <Stack.Screen name="themes" options={{ title: "Themes & 3D Pieces" }} />
         <Stack.Screen name="offline" options={{ title: "Offline Play" }} />
       </Stack>
     </AuthProvider>
