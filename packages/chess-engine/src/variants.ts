@@ -240,21 +240,23 @@ export function applyVariantMove(
   pos.play(move);
   const fenAfter = makeFen(pos.toSetup());
 
-  const elapsed = Math.max(0, input.elapsedMs ?? 0);
-  const incMs = prev.incrementSeconds * 1000;
-  let whiteTimeMs = prev.whiteTimeMs;
-  let blackTimeMs = prev.blackTimeMs;
-  if (moverColor === "w") {
-    whiteTimeMs = Math.max(0, whiteTimeMs - elapsed) + incMs;
-  } else {
-    blackTimeMs = Math.max(0, blackTimeMs - elapsed) + incMs;
-  }
-
   const ply = prev.moves.length + 1;
   const moveNumber = Math.ceil(ply / 2);
   const isCheck = pos.isCheck();
   const isEnd = pos.isEnd();
   const outcome = pos.outcome();
+
+  const elapsed = Math.max(0, input.elapsedMs ?? 0);
+  const incMs = prev.incrementSeconds * 1000;
+  let whiteTimeMs = prev.whiteTimeMs;
+  let blackTimeMs = prev.blackTimeMs;
+  if (moverColor === "w") {
+    const rem = whiteTimeMs - elapsed;
+    whiteTimeMs = rem <= 0 ? 0 : isEnd ? rem : rem + incMs;
+  } else {
+    const rem = blackTimeMs - elapsed;
+    blackTimeMs = rem <= 0 ? 0 : isEnd ? rem : rem + incMs;
+  }
 
   const isCheckmate = Boolean(outcome?.winner && pos.isCheckmate());
   const checkmatePattern =

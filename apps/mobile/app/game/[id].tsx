@@ -124,18 +124,38 @@ export default function MobileGameRoomScreen() {
     };
   }, [id, user?.id, user?.username]);
 
-  // Live local clock countdown synced with server moves
+  // Live local clock countdown synced with server moves; stops automatically when COMPLETED
   useEffect(() => {
     if (!state || state.status !== "LIVE" || state.moves.length === 0) return;
+    const turnStartedAt = Date.now();
+    const baseWhite = state.whiteTimeMs;
+    const baseBlack = state.blackTimeMs;
+    let flagged = false;
+
     const timer = setInterval(() => {
+      const elapsed = Date.now() - turnStartedAt;
       if (state.turn === "w") {
-        setWhiteMs((ms) => Math.max(0, ms - 200));
+        const rem = Math.max(0, baseWhite - elapsed);
+        setWhiteMs(rem);
+        if (rem <= 0 && !flagged) {
+          flagged = true;
+          void getMobileSocket().then((sock) =>
+            sock.emit("game:flag", { gameId: id, loserColor: "w" })
+          );
+        }
       } else {
-        setBlackMs((ms) => Math.max(0, ms - 200));
+        const rem = Math.max(0, baseBlack - elapsed);
+        setBlackMs(rem);
+        if (rem <= 0 && !flagged) {
+          flagged = true;
+          void getMobileSocket().then((sock) =>
+            sock.emit("game:flag", { gameId: id, loserColor: "b" })
+          );
+        }
       }
-    }, 200);
+    }, 250);
     return () => clearInterval(timer);
-  }, [state]);
+  }, [state, id]);
 
   const dests = useMemo(() => {
     if (!state || state.status !== "LIVE") return new Map<string, string[]>();

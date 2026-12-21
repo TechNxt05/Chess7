@@ -1452,6 +1452,25 @@ io.on("connection", (socket) => {
 
       const now = Date.now();
       const elapsedMs = room.state.moves.length === 0 ? 0 : Math.max(0, now - room.lastMoveAt);
+      const activeTimeMs =
+        room.state.turn === "w" ? room.state.whiteTimeMs : room.state.blackTimeMs;
+      if (room.state.moves.length > 0 && elapsedMs >= activeTimeMs) {
+        const loserColor = room.state.turn;
+        room.state = {
+          ...room.state,
+          whiteTimeMs: loserColor === "w" ? 0 : room.state.whiteTimeMs,
+          blackTimeMs: loserColor === "b" ? 0 : room.state.blackTimeMs,
+          status: "COMPLETED",
+          result: loserColor === "w" ? "0-1" : "1-0",
+          resultReason: `${loserColor === "w" ? room.state.whiteName : room.state.blackName} ran out of time`,
+        };
+        io.to(`game:${gameId}`).emit("game:state", { state: room.state });
+        setUserGameStatus(room.whiteId, "ONLINE");
+        setUserGameStatus(room.blackId, "ONLINE");
+        persistGameAsync(room);
+        void applyRatingsIfNeeded(room);
+        return;
+      }
       const next = applyVariantMove(room.state, { from, to, promotion, elapsedMs });
       if (!next) return;
 
@@ -1525,14 +1544,23 @@ io.on("connection", (socket) => {
 
   socket.on("game:flag", ({ gameId, loserColor }: { gameId: string; loserColor: "w" | "b" }) => {
     const room = liveGames.get(gameId);
-    if (!room || room.state.status !== "LIVE") return;
+    if (!room || room.state.status !== "LIVE" || room.state.moves.length === 0) return;
     const rolesMap = socket.data.gameRoles as Map<string, "w" | "b" | "spectator">;
     if (rolesMap.get(gameId) === "spectator") return;
+
+    const activeTurn = room.state.turn;
+    if (loserColor !== activeTurn) return;
+    const baseMs = activeTurn === "w" ? room.state.whiteTimeMs : room.state.blackTimeMs;
+    const elapsedMs = Math.max(0, Date.now() - room.lastMoveAt);
+    if (baseMs - elapsedMs > 1500) return;
+
     room.state = {
       ...room.state,
+      whiteTimeMs: activeTurn === "w" ? 0 : room.state.whiteTimeMs,
+      blackTimeMs: activeTurn === "b" ? 0 : room.state.blackTimeMs,
       status: "COMPLETED",
-      result: loserColor === "w" ? "0-1" : "1-0",
-      resultReason: `${loserColor === "w" ? room.state.whiteName : room.state.blackName} ran out of time`,
+      result: activeTurn === "w" ? "0-1" : "1-0",
+      resultReason: `${activeTurn === "w" ? room.state.whiteName : room.state.blackName} ran out of time`,
     };
     io.to(`game:${gameId}`).emit("game:state", { state: room.state });
     setUserGameStatus(room.whiteId, "ONLINE");

@@ -35,6 +35,33 @@ describe("Chess7 Engine", () => {
     expect(g.checkmatePattern).toBe("Scholar's Mate");
   });
 
+  it("applies increment only to the moving player and skips increment on flag/game-ending moves", () => {
+    let g = createInitialGameState({
+      id: "clock1",
+      variant: "standard",
+      whiteName: "W",
+      blackName: "B",
+      baseSeconds: 60,
+      incrementSeconds: 3,
+    });
+    expect(g.whiteTimeMs).toBe(60000);
+    expect(g.blackTimeMs).toBe(60000);
+
+    // White spends 2s -> 60000 - 2000 + 3000 = 61000; Black unchanged
+    g = applyVariantMove(g, { from: "e2", to: "e4", elapsedMs: 2000 })!;
+    expect(g.whiteTimeMs).toBe(61000);
+    expect(g.blackTimeMs).toBe(60000);
+
+    // Black spends 5s -> 60000 - 5000 + 3000 = 58000; White unchanged
+    g = applyVariantMove(g, { from: "e7", to: "e5", elapsedMs: 5000 })!;
+    expect(g.whiteTimeMs).toBe(61000);
+    expect(g.blackTimeMs).toBe(58000);
+
+    // If elapsed >= remaining, clock clamps to 0 without adding increment
+    const flagged = applyVariantMove(g, { from: "g1", to: "f3", elapsedMs: 70000 })!;
+    expect(flagged.whiteTimeMs).toBe(0);
+  });
+
   it("supports King of the Hill, Chess960, and legal dests", () => {
     const f960 = generateChess960Fen(518);
     expect(f960).toContain("RNBQKBNR");

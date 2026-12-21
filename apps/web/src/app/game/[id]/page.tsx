@@ -152,15 +152,31 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
 
   useEffect(() => {
     if (!game || game.status !== "LIVE") return;
+    const turnStartedAt = Date.now();
+    const baseWhite = game.whiteTimeMs;
+    const baseBlack = game.blackTimeMs;
+    let flagged = false;
+
     const timer = setInterval(() => {
+      const elapsed = Date.now() - turnStartedAt;
       if (game.turn === "w") {
-        setWhiteMs((p) => Math.max(0, p - 1000));
+        const rem = Math.max(0, baseWhite - elapsed);
+        setWhiteMs(rem);
+        if (rem <= 0 && !flagged && game.moves.length > 0) {
+          flagged = true;
+          getChess7Socket().emit("game:flag", { gameId: id, loserColor: "w" });
+        }
       } else {
-        setBlackMs((p) => Math.max(0, p - 1000));
+        const rem = Math.max(0, baseBlack - elapsed);
+        setBlackMs(rem);
+        if (rem <= 0 && !flagged && game.moves.length > 0) {
+          flagged = true;
+          getChess7Socket().emit("game:flag", { gameId: id, loserColor: "b" });
+        }
       }
-    }, 1000);
+    }, 250);
     return () => clearInterval(timer);
-  }, [game]);
+  }, [game, id]);
 
   const analysisUnlocked = Boolean(
     game && (game.liveAnalysisEnabled || game.status === "COMPLETED")
