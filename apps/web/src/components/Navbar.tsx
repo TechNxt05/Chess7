@@ -41,6 +41,7 @@ const DROPDOWN_MENUS: Array<{
     items: [
       { href: "/play", label: "Online & Bots", desc: "Matchmaking, 9 variants & Stockfish bots" },
       { href: "/hand-brain", label: "Hand & Brain (2v2)", desc: "Team chess: Brain picks piece, Hand moves" },
+      { href: "/bughouse", label: "Bughouse (2v2 Dual-Board)", desc: "Captures transfer to your partner's pocket" },
       { href: "/friends", label: "Friends & Invites", desc: "Challenge friends & share links" },
       { href: "/tournaments", label: "Tournaments", desc: "Swiss, Arena & Round-Robin" },
     ],

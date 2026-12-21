@@ -26,6 +26,8 @@ export default function RootLayout() {
         <Stack.Screen name="themes" options={{ title: "Themes & 3D Pieces" }} />
         <Stack.Screen name="hand-brain" options={{ title: "Hand & Brain (2v2)" }} />
         <Stack.Screen name="hand-brain/[id]" options={{ title: "Hand & Brain Room" }} />
+        <Stack.Screen name="bughouse" options={{ title: "Bughouse (2v2)" }} />
+        <Stack.Screen name="bughouse/[id]" options={{ title: "Bughouse Room" }} />
         <Stack.Screen name="offline" options={{ title: "Offline Play" }} />
       </Stack>
     </AuthProvider>
