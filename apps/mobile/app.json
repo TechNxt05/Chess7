@@ -42,6 +42,11 @@
               "scheme": "https",
               "host": "chess7-one.vercel.app",
               "pathPrefix": "/play"
+            },
+            {
+              "scheme": "https",
+              "host": "chess7-one.vercel.app",
+              "pathPrefix": "/hand-brain"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]

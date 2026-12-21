@@ -24,6 +24,7 @@ import {
 import { getAuthUser, hashPassword, signToken, verifyPassword, verifyToken } from "./lib/auth.js";
 import { fetchExternalChessPgn, parseExternalChessUrl } from "./lib/externalImport.js";
 import { registerLabRoutes } from "./lab/routes.js";
+import { registerHandBrainRoutes } from "./handBrain/routes.js";
 import { ensurePuzzlesSeeded } from "./puzzles/importLichessCsv.js";
 import { registerPuzzleRoutes } from "./puzzles/routes.js";
 import { ensureRepertoireTablesExist, registerRepertoireRoutes } from "./repertoires/routes.js";
@@ -1764,6 +1765,7 @@ io.on("connection", (socket) => {
 });
 
 await registerLabRoutes(app, io);
+await registerHandBrainRoutes(app, io);
 await registerPuzzleRoutes(app);
 await registerRepertoireRoutes(app);
 await registerDnaAndCustomBotRoutes(app);

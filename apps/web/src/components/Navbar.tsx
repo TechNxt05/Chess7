@@ -40,6 +40,7 @@ const DROPDOWN_MENUS: Array<{
     icon: Swords,
     items: [
       { href: "/play", label: "Online & Bots", desc: "Matchmaking, 9 variants & Stockfish bots" },
+      { href: "/hand-brain", label: "Hand & Brain (2v2)", desc: "Team chess: Brain picks piece, Hand moves" },
       { href: "/friends", label: "Friends & Invites", desc: "Challenge friends & share links" },
       { href: "/tournaments", label: "Tournaments", desc: "Swiss, Arena & Round-Robin" },
     ],

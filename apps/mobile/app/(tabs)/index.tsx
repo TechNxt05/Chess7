@@ -59,6 +59,7 @@ export default function HomeTab() {
         <Text style={styles.sectionTitle}>Training, Arena &amp; Customization</Text>
         <View style={styles.grid}>
           {[
+            { route: "/hand-brain", title: "Hand & Brain", sub: "2v2 Team Mode" },
             { route: "/repertoires", title: "Repertoires", sub: "SM-2 Recall" },
             { route: "/endgames", title: "Endgames", sub: "Syzygy Drills" },
             { route: "/vision", title: "Vision", sub: "Blind & Fog" },
