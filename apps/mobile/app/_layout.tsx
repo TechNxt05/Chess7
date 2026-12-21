@@ -17,6 +17,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="friend/add" options={{ title: "Friend Invite" }} />
         <Stack.Screen name="game/[id]" options={{ title: "Live Game" }} />
+        <Stack.Screen name="import" options={{ title: "Analyze Match" }} />
         <Stack.Screen name="offline" options={{ title: "Offline Play" }} />
       </Stack>
     </AuthProvider>

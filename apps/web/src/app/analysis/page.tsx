@@ -22,8 +22,10 @@ import {
   Share2,
   Sparkles,
   Undo2,
+  Upload,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { resolveUniversalChessImport } from "@/lib/importMatch";
 import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
 import { KeyMomentsCoach } from "@/components/KeyMomentsCoach";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
@@ -88,6 +90,8 @@ function AnalysisContent() {
   const [repSide, setRepSide] = useState<"w" | "b">("w");
   const [repStatus, setRepStatus] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const handleSaveRepertoire = async () => {
     setRepStatus(null);
@@ -125,40 +129,81 @@ function AnalysisContent() {
     return mainLineRow?.nodes.some((n) => n.id === currentNode.id) ?? true;
   }, [currentNode.id, moveTree.rootId, mainLineRow]);
 
-  const loadPgnText = (raw: string) => {
-    const nextTree = importPgnToMoveTree(raw);
-    if (!nextTree) return;
+  const applyImportedPgn = (rawPgn: string, targetPly?: number) => {
+    const nextTree = importPgnToMoveTree(rawPgn);
+    if (!nextTree) return false;
     setMoveTree(nextTree);
-    setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
+    if (typeof targetPly === "number" && Number.isFinite(targetPly) && targetPly >= 0) {
+      let cursor = nextTree.rootId;
+      for (let i = 0; i < targetPly; i++) {
+        const nextId = nextTree.nodes[cursor]?.children[0];
+        if (!nextId) break;
+        cursor = nextId;
+      }
+      setCurrentNodeId(cursor);
+    } else {
+      setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
+    }
+    return true;
+  };
+
+  const handleUniversalImport = async (rawInput: string) => {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return;
+    setImportLoading(true);
+    setImportStatus(null);
+    try {
+      const res = await resolveUniversalChessImport(trimmed, (url) =>
+        apiFetch<{ source: string; pgn: string; ply?: number; title?: string }>(
+          "/api/games/import",
+          {
+            method: "POST",
+            body: JSON.stringify({ input: url }),
+          }
+        )
+      );
+      if (res.pgn) {
+        const ok = applyImportedPgn(res.pgn, res.ply);
+        if (!ok) throw new Error("Parsed PGN had no valid moves.");
+        setImportStatus({
+          ok: true,
+          text: `Loaded ${res.title || res.formatLabel}!`,
+        });
+      } else if (res.fen) {
+        const nextTree = createMoveTreeFromMoves(res.fen, []);
+        setMoveTree(nextTree);
+        setCurrentNodeId(nextTree.rootId);
+        setImportStatus({ ok: true, text: `Loaded ${res.formatLabel}!` });
+      }
+      setPgnInput("");
+    } catch (err) {
+      setImportStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Failed to import match.",
+      });
+    } finally {
+      setImportLoading(false);
+    }
   };
 
   useEffect(() => {
     const p = params.get("pgn");
     const fenParam = params.get("fen");
     const plyParam = params.get("ply");
+    const urlParam = params.get("url");
+    const textParam = params.get("text");
     const targetPly = plyParam !== null ? Number.parseInt(plyParam, 10) : NaN;
 
     if (p) {
-      const nextTree = importPgnToMoveTree(p);
-      if (nextTree) {
-        setMoveTree(nextTree);
-        if (!Number.isNaN(targetPly) && targetPly >= 0) {
-          let cursor = nextTree.rootId;
-          for (let i = 0; i < targetPly; i++) {
-            const nextId = nextTree.nodes[cursor]?.children[0];
-            if (!nextId) break;
-            cursor = nextId;
-          }
-          setCurrentNodeId(cursor);
-        } else {
-          setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
-        }
-      }
+      applyImportedPgn(p, Number.isNaN(targetPly) ? undefined : targetPly);
     } else if (fenParam) {
       const nextTree = createMoveTreeFromMoves(fenParam, []);
       setMoveTree(nextTree);
       setCurrentNodeId(nextTree.rootId);
+    } else if (urlParam || textParam) {
+      void handleUniversalImport(urlParam || textParam || "");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
   const currentPly = currentNode.ply;
@@ -729,21 +774,66 @@ function AnalysisContent() {
             </div>
           </div>
 
-          {/* PGN Import */}
-          <div className="flex gap-2">
-            <input
-              value={pgnInput}
-              onChange={(e) => setPgnInput(e.target.value)}
-              placeholder="Paste PGN to analyze..."
-              className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => loadPgnText(pgnInput)}
-              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
-            >
-              Load PGN
-            </button>
+          {/* Universal Match / URL / PGN / FEN / UCI Importer */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const file = e.dataTransfer.files?.[0];
+              if (file) {
+                void file.text().then((txt) => handleUniversalImport(txt));
+              }
+            }}
+            className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold uppercase tracking-wider text-amber-300">
+                Import Match (URL / PGN / FEN / UCI)
+              </span>
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/20">
+                <Upload className="h-3 w-3" /> .pgn File
+                <input
+                  type="file"
+                  accept=".pgn,.txt,application/x-chess-pgn,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      void file.text().then((txt) => handleUniversalImport(txt));
+                    }
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={pgnInput}
+                onChange={(e) => setPgnInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleUniversalImport(pgnInput);
+                }}
+                placeholder="Paste Chess.com / Lichess link, PGN, FEN, or UCI moves..."
+                className="min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white outline-none"
+              />
+              <button
+                type="button"
+                disabled={importLoading || !pgnInput.trim()}
+                onClick={() => void handleUniversalImport(pgnInput)}
+                className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-50"
+              >
+                {importLoading ? "Loading..." : "Analyze"}
+              </button>
+            </div>
+            {importStatus && (
+              <div
+                className={`text-[11px] font-bold ${
+                  importStatus.ok ? "text-emerald-300" : "text-rose-300"
+                }`}
+              >
+                {importStatus.text}
+              </div>
+            )}
           </div>
 
           {/* Post-Game Key Moments Coach */}

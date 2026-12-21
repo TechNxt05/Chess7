@@ -50,6 +50,11 @@ export default function HomeTab() {
         </View>
       </View>
 
+      <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/import")}>
+        <Text style={styles.actionTitle}>Analyze Chess.com / Lichess / PGN</Text>
+        <Text style={styles.actionSub}>Paste any match link, PGN, FEN or share directly to Chess7</Text>
+      </TouchableOpacity>
+
       <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/friends")}>
         <Text style={styles.actionTitle}>Friends &amp; Universal Invite Links</Text>
         <Text style={styles.actionSub}>Share links that open in App or Web seamlessly</Text>

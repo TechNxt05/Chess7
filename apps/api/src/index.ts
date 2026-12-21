@@ -22,6 +22,7 @@ import {
   users,
 } from "./db/schema.js";
 import { getAuthUser, hashPassword, signToken, verifyPassword, verifyToken } from "./lib/auth.js";
+import { fetchExternalChessPgn, parseExternalChessUrl } from "./lib/externalImport.js";
 import { registerLabRoutes } from "./lab/routes.js";
 import { ensurePuzzlesSeeded } from "./puzzles/importLichessCsv.js";
 import { registerPuzzleRoutes } from "./puzzles/routes.js";
@@ -759,6 +760,56 @@ app.get("/api/games/:id", async (req, reply) => {
     inviteCode: room.inviteCode,
     spectatorCount: room.spectators.size,
   };
+});
+
+// Universal External Match Importer (Chess.com URL, Lichess Game/Study URL, Chess7 URL)
+app.post("/api/games/import", async (req, reply) => {
+  const body = (req.body ?? {}) as { input?: string };
+  const raw = (body.input ?? "").trim();
+  if (!raw) {
+    return reply.code(400).send({ error: "Provide a Chess.com, Lichess, or Chess7 URL." });
+  }
+
+  const target = parseExternalChessUrl(raw);
+  if (!target) {
+    return reply.code(400).send({
+      error: "Unrecognized URL. Supported: chess.com/game/..., lichess.org/..., lichess.org/study/..., or chess7-one.vercel.app/game/...",
+    });
+  }
+
+  if (target.provider === "chess7-game") {
+    let room = liveGames.get(target.gameId);
+    if (!room && db) {
+      const [row] = await db.select().from(games).where(eq(games.id, target.gameId)).limit(1);
+      if (row) {
+        room = {
+          state: row.stateJson as Chess7GameState,
+          whiteId: row.whiteId,
+          blackId: row.blackId,
+          lastMoveAt: Date.now(),
+          inviteCode: row.inviteCode,
+          spectators: new Set(),
+          chat: [],
+        };
+      }
+    }
+    if (!room) return reply.code(404).send({ error: "Chess7 game not found." });
+    return {
+      source: "chess7",
+      kind: "pgn",
+      pgn: room.state.pgn,
+      title: `${room.state.whiteName} vs ${room.state.blackName}`,
+    };
+  }
+
+  try {
+    const result = await fetchExternalChessPgn(target);
+    return result;
+  } catch (err) {
+    return reply.code(422).send({
+      error: err instanceof Error ? err.message : "Failed to import external game.",
+    });
+  }
 });
 
 // Save Post-Game / Live Analysis Stats (Idempotent per game)
