@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Undo2, X } from "lucide-react";
+import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Share2, Undo2, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
+import { ShareMatchModal } from "@/components/ShareMatchModal";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
 import { useChessAnalysis, type AnalysisEngineMode } from "@/lib/chessAnalysis";
@@ -41,6 +42,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const [takebackRequestedBy, setTakebackRequestedBy] = useState<"w" | "b" | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   // Live Analysis state
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
@@ -403,6 +405,15 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
               >
                 <FlipVertical2 className="h-3.5 w-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={() => setShowShareModal(true)}
+                title="Share match (Link, PGN, Image, Replay, Embed)"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-400/20"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
               <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold">
                 {game.status}
               </span>
@@ -430,12 +441,21 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-3 text-center">
               <div className="text-2xl font-black text-amber-300">{game.result}</div>
               <div className="text-xs font-bold text-emerald-200">{game.resultReason}</div>
-              <Link
-                href={`/analysis?pgn=${encodeURIComponent(game.pgn)}`}
-                className="mt-2 inline-block rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
-              >
-                Full Stockfish Analysis →
-              </Link>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <Link
+                  href={`/analysis?pgn=${encodeURIComponent(game.pgn)}`}
+                  className="inline-block rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
+                >
+                  Full Stockfish Analysis →
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowShareModal(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  <Share2 className="h-3.5 w-3.5" /> Share Match
+                </button>
+              </div>
             </div>
           )}
 
@@ -572,6 +592,25 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
           </div>
         </div>
       )}
+
+      <ShareMatchModal
+        open={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        shareUrl={
+          typeof window !== "undefined" ? `${window.location.origin}/game/${id}` : `/game/${id}`
+        }
+        fen={game.fen}
+        initialFen={game.initialFen}
+        whiteName={game.whiteName}
+        blackName={game.blackName}
+        result={game.result}
+        timeControl={`${game.baseSeconds}+${game.incrementSeconds}`}
+        termination={game.resultReason}
+        variant={game.variant}
+        moves={game.moves}
+        currentPly={curPly}
+        defaultOrientation={orientation}
+      />
     </div>
   );
 }

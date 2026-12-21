@@ -41,6 +41,7 @@ import { Chess7Board } from "@/components/Chess7Board";
 import { CustomBoardEditor } from "@/components/CustomBoardEditor";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
 import { usePresence } from "@/components/PresenceAndInvitesProvider";
+import { ShareMatchModal } from "@/components/ShareMatchModal";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
 import { customBotToChess7Bot, type CustomBotRecord } from "@/lib/chessDna";
@@ -125,6 +126,7 @@ function PlayPageContent() {
   const [showBestArrow, setShowBestArrow] = useState(true);
   const [showBotSetupModal, setShowBotSetupModal] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
+  const [showLocalShareModal, setShowLocalShareModal] = useState(false);
   const [customBots, setCustomBots] = useState<Chess7Bot[]>([]);
   const [showCloneTab, setShowCloneTab] = useState(false);
 
@@ -1007,6 +1009,14 @@ function PlayPageContent() {
                 )}
                 <button
                   type="button"
+                  onClick={() => setShowLocalShareModal(true)}
+                  title="Share match (Link, PGN, Image, Replay, Embed)"
+                  className="inline-flex items-center gap-1 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-400/20"
+                >
+                  <Share2 className="h-3.5 w-3.5" /> Share
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     if (mode === "BOT") {
                       setShowBotSetupModal(true);
@@ -1546,10 +1556,41 @@ function PlayPageContent() {
               >
                 Analyze Game
               </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowGameOverModal(false);
+                  setShowLocalShareModal(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/20"
+              >
+                <Share2 className="h-3.5 w-3.5" /> Share
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      <ShareMatchModal
+        open={showLocalShareModal}
+        onClose={() => setShowLocalShareModal(false)}
+        shareUrl={
+          typeof window !== "undefined"
+            ? `${window.location.origin}/analysis?pgn=${encodeURIComponent(localGame.pgn)}`
+            : "/analysis"
+        }
+        fen={localGame.fen}
+        initialFen={localGame.initialFen}
+        whiteName={localGame.whiteName}
+        blackName={localGame.blackName}
+        result={localGame.result}
+        timeControl={`${localGame.baseSeconds}+${localGame.incrementSeconds}`}
+        termination={localGame.resultReason}
+        variant={localGame.variant}
+        moves={localGame.moves}
+        currentPly={localGame.moves.length}
+        defaultOrientation={mode === "BOT" && humanColor === "b" ? "black" : "white"}
+      />
     </div>
   );
 }

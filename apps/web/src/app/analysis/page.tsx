@@ -19,6 +19,7 @@ import {
   Download,
   GitBranch,
   RotateCcw,
+  Share2,
   Sparkles,
   Undo2,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import { apiFetch } from "@/lib/api";
 import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
 import { KeyMomentsCoach } from "@/components/KeyMomentsCoach";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
+import { ShareMatchModal } from "@/components/ShareMatchModal";
 import {
   CLASSIFICATION_META,
   formatEvalLabel,
@@ -85,6 +87,7 @@ function AnalysisContent() {
   const [repName, setRepName] = useState("");
   const [repSide, setRepSide] = useState<"w" | "b">("w");
   const [repStatus, setRepStatus] = useState<string | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   const handleSaveRepertoire = async () => {
     setRepStatus(null);
@@ -132,8 +135,25 @@ function AnalysisContent() {
   useEffect(() => {
     const p = params.get("pgn");
     const fenParam = params.get("fen");
+    const plyParam = params.get("ply");
+    const targetPly = plyParam !== null ? Number.parseInt(plyParam, 10) : NaN;
+
     if (p) {
-      loadPgnText(p);
+      const nextTree = importPgnToMoveTree(p);
+      if (nextTree) {
+        setMoveTree(nextTree);
+        if (!Number.isNaN(targetPly) && targetPly >= 0) {
+          let cursor = nextTree.rootId;
+          for (let i = 0; i < targetPly; i++) {
+            const nextId = nextTree.nodes[cursor]?.children[0];
+            if (!nextId) break;
+            cursor = nextId;
+          }
+          setCurrentNodeId(cursor);
+        } else {
+          setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
+        }
+      }
     } else if (fenParam) {
       const nextTree = createMoveTreeFromMoves(fenParam, []);
       setMoveTree(nextTree);
@@ -558,6 +578,13 @@ function AnalysisContent() {
                   >
                     <Download className="h-3 w-3" /> Download .pgn
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowShareModal(true)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 px-2 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-400/30"
+                  >
+                    <Share2 className="h-3 w-3" /> Share
+                  </button>
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -767,6 +794,25 @@ function AnalysisContent() {
           />
         </div>
       </div>
+
+      <ShareMatchModal
+        open={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        shareUrl={
+          typeof window !== "undefined"
+            ? `${window.location.origin}/analysis?pgn=${encodeURIComponent(exportMoveTreeToPgn(moveTree) || "")}`
+            : "/analysis"
+        }
+        fen={displayFen}
+        initialFen={moveTree.nodes[moveTree.rootId]?.fenAfter}
+        whiteName={moveTree.headers?.White || "White"}
+        blackName={moveTree.headers?.Black || "Black"}
+        result={moveTree.headers?.Result || "*"}
+        variant={moveTree.headers?.Variant || "standard"}
+        moves={lineNodes}
+        currentPly={currentPly}
+        defaultOrientation={flipped ? "black" : "white"}
+      />
     </div>
   );
 }
