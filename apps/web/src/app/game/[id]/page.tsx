@@ -9,6 +9,7 @@ import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Share2, Undo2,
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
+import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
@@ -414,6 +415,17 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
                 <Share2 className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Share</span>
               </button>
+              <FormatRulesAndGuide
+                formatId={game.variant}
+                triggerEvent={
+                  game.inCheck
+                    ? "check"
+                    : game.moves.length > 0
+                      ? "move_played"
+                      : "turn_start"
+                }
+                compact
+              />
               <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold">
                 {game.status}
               </span>

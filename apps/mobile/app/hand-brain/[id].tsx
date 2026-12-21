@@ -9,6 +9,7 @@ import {
   type HandBrainSeatKey,
 } from "@chess7/chess-engine";
 import { MobileBoard } from "../../src/components/MobileBoard";
+import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch, WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
@@ -178,6 +179,18 @@ export default function MobileHandBrainRoomScreen() {
       </View>
 
       {error && <Text style={styles.err}>{error}</Text>}
+      <MobileFormatRulesAndGuide
+        formatId="handbrain"
+        triggerEvent={
+          room.moves.length > 0
+            ? "move_played"
+            : room.phase === "HAND"
+              ? "brain_picked"
+              : room.status === "LIVE"
+                ? "turn_start"
+                : null
+        }
+      />
 
       <View style={styles.clockBar}>
         <Text style={styles.sub}>

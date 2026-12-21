@@ -11,6 +11,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Bot, Brain, Copy, Flag, Hand, Play, QrCode, RefreshCw, Send, Shuffle, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
+import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
 import { getChess7Socket } from "@/lib/socket";
@@ -267,6 +268,18 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
           >
             <QrCode className="h-4 w-4" />
           </button>
+          <FormatRulesAndGuide
+            formatId="handbrain"
+            triggerEvent={
+              room.moves.length > 0
+                ? "move_played"
+                : room.phase === "HAND"
+                  ? "brain_picked"
+                  : room.status === "LIVE"
+                    ? "turn_start"
+                    : null
+            }
+          />
         </div>
       </div>
 

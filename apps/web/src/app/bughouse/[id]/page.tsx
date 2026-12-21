@@ -12,6 +12,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Bot, Copy, Flag, MessageSquare, Play, QrCode, RefreshCw, Send, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
+import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { apiFetch } from "@/lib/api";
 import { getChess7Socket } from "@/lib/socket";
@@ -250,6 +251,16 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
           >
             <QrCode className="h-4 w-4" />
           </button>
+          <FormatRulesAndGuide
+            formatId="bughouse"
+            triggerEvent={
+              room.movesA.length + room.movesB.length > 0
+                ? "move_played"
+                : Object.values(myPocket).some((c) => c > 0)
+                  ? "capture"
+                  : null
+            }
+          />
         </div>
       </div>
 

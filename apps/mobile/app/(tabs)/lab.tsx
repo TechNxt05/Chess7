@@ -80,16 +80,29 @@ export default function LabTab() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.card}>
+        <Text style={styles.title}>Chess Lab AI Studio</Text>
+        <Text style={{ color: "#94a3b8", fontSize: 12 }}>
+          Explore any position with Lichess Cloud evaluations, ask Grounded AI Coaches (Gemini/Groq/OpenRouter) about plans, and inspect live engine/model availability.
+        </Text>
+      </View>
+
       <MobileBoard fen={fen} movableColor="both" dests={dests} onMove={onMove} />
 
       <View style={styles.card}>
         <Text style={styles.title}>
           Lichess Cloud Eval: {cloudEval ? `${cloudEval.evalLabel} (Best: ${cloudEval.bestMove ?? "—"})` : "Not cached"}
         </Text>
+        <Text style={{ color: "#94a3b8", fontSize: 11 }}>
+          Instant multi-PV engine evaluation cached from Lichess&apos;s distributed Stockfish network.
+        </Text>
       </View>
 
       <View style={styles.card}>
         <Text style={styles.title}>Grounded AI Coach</Text>
+        <Text style={{ color: "#94a3b8", fontSize: 11 }}>
+          Natural-language strategic &amp; tactical coach grounded in the current FEN and engine eval.
+        </Text>
         <View style={styles.row}>
           {(["gemini", "groq", "openrouter"] as const).map((p) => (
             <TouchableOpacity

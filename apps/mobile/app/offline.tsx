@@ -5,6 +5,7 @@ import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import { MobileBoard, type MobileSquareBadge } from "../src/components/MobileBoard";
 import { MobileShareModal } from "../src/components/MobileShareModal";
+import { MobileFormatRulesAndGuide } from "../src/components/MobileFormatRulesAndGuide";
 import { WEB_BASE } from "../src/lib/api";
 import {
   MOBILE_BOT_PROFILES,
@@ -139,6 +140,17 @@ export default function OfflineGameScreen() {
           </View>
         </View>
       )}
+
+      <MobileFormatRulesAndGuide
+        formatId="standard"
+        triggerEvent={
+          chess.inCheck()
+            ? "check"
+            : chess.history().length > 0
+              ? "move_played"
+              : "turn_start"
+        }
+      />
 
       <MobileBoard
         fen={fen}

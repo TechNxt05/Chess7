@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { getLegalDestsMap, type Chess7GameState } from "@chess7/chess-engine";
 import { MobileBoard, type MobilePremove } from "../../src/components/MobileBoard";
 import { MobileShareModal } from "../../src/components/MobileShareModal";
+import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch, buildGameInviteUrl } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
@@ -220,6 +221,16 @@ export default function MobileGameRoomScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <MobileFormatRulesAndGuide
+        formatId={state.variant}
+        triggerEvent={
+          state.inCheck
+            ? "check"
+            : state.moves.length > 0
+              ? "move_played"
+              : "turn_start"
+        }
+      />
       <View style={styles.playerBar}>
         <Text style={styles.playerName}>{topName}</Text>
         <Text style={styles.clock}>{topClock}</Text>

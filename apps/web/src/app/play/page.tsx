@@ -40,6 +40,7 @@ import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
 import { CustomBoardEditor } from "@/components/CustomBoardEditor";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
+import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { usePresence } from "@/components/PresenceAndInvitesProvider";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
 import { useChess7Theme } from "@/components/ThemeContext";
@@ -1015,6 +1016,16 @@ function PlayPageContent() {
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
+                <FormatRulesAndGuide
+                  formatId={localGame.variant}
+                  triggerEvent={
+                    localGame.inCheck
+                      ? "check"
+                      : localGame.moves.length > 0
+                        ? "move_played"
+                        : "turn_start"
+                  }
+                />
                 <button
                   type="button"
                   onClick={() => {

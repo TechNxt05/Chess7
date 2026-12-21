@@ -10,6 +10,7 @@ import {
   type BughouseSeatKey,
 } from "@chess7/chess-engine";
 import { MobileBoard } from "../../src/components/MobileBoard";
+import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch, WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
@@ -179,6 +180,16 @@ export default function MobileBughouseRoomScreen() {
       </View>
 
       {error && <Text style={styles.err}>{error}</Text>}
+      <MobileFormatRulesAndGuide
+        formatId="bughouse"
+        triggerEvent={
+          Object.values(myPocket).some((c) => c > 0)
+            ? "capture"
+            : room.status === "LIVE"
+              ? "turn_start"
+              : null
+        }
+      />
 
       <View style={styles.row}>
         <TouchableOpacity
