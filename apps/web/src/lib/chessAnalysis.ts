@@ -6,6 +6,7 @@ import { detectChessOpening, type Chess7MoveRecord } from "@chess7/chess-engine"
 import type { Chess7Bot } from "./bots";
 
 export type AnalysisEngineMode = "STOCKFISH" | "LICHESS";
+export type AccuracyMode = "STANDARD" | "WEIGHTED";
 
 export type MoveClassification =
   | "BRILLIANT"
@@ -27,6 +28,7 @@ export interface PositionEval {
   bestMoveSan: string | null;
   depth: number;
   winPctWhite: number;
+  secondBestCp?: number | null;
   source?: "STOCKFISH" | "LICHESS";
 }
 
@@ -169,14 +171,27 @@ export function classifyMove(
   const rawAccuracy = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669));
   const isBest = evalBefore.bestMoveUci === move.uci;
   const lostMat = pieceMaterialValue(evalAfter.fen, move.color) < pieceMaterialValue(evalBefore.fen, move.color);
+  const hasSecondBest =
+    typeof evalBefore.secondBestCp === "number" && Number.isFinite(evalBefore.secondBestCp);
+  const onlyMoveGapCp = hasSecondBest ? Math.abs(evalBefore.cp - (evalBefore.secondBestCp ?? 0)) : null;
 
   let classification: MoveClassification;
   if (move.isCheckmate || move.san.endsWith("#")) classification = "BEST";
   else if (move.ply <= 10 && openingDetected && winDrop <= 3.5) classification = "BOOK";
   else if (winBefore >= 82 && winAfter <= 60) classification = "MISSED_WIN";
-  else if (move.ply > 4 && (isBest || winDrop <= 1.5) && lostMat && winAfter >= 45) classification = "BRILLIANT";
+  else if (
+    move.ply > 4 &&
+    (isBest || winDrop <= 1.5) &&
+    lostMat &&
+    winAfter >= 45 &&
+    (onlyMoveGapCp === null || onlyMoveGapCp >= 80)
+  )
+    classification = "BRILLIANT";
+  else if (onlyMoveGapCp !== null && isBest && onlyMoveGapCp >= 90 && winAfter >= 40)
+    classification = "GREAT";
   else if (isBest || winDrop <= 0.5) classification = "BEST";
-  else if (winDrop <= 2.0 && Math.abs(evalBefore.cp) >= 120) classification = "GREAT";
+  else if (onlyMoveGapCp === null && winDrop <= 2.0 && Math.abs(evalBefore.cp) >= 120)
+    classification = "GREAT";
   else if (winDrop <= 4.0) classification = "EXCELLENT";
   else if (winDrop <= 7.0) classification = "GOOD";
   else if (winDrop <= 13.0) classification = "INACCURACY";
@@ -496,8 +511,11 @@ export function useChessAnalysis(
   moves: Chess7MoveRecord[],
   depth = 12,
   engineMode: AnalysisEngineMode = "STOCKFISH",
-  enabled = true
+  enabled = true,
+  options?: { multiPv2?: boolean; accuracyMode?: AccuracyMode }
 ): GameAnalysisSummary {
+  const multiPv2 = Boolean(options?.multiPv2);
+  const accuracyMode: AccuracyMode = options?.accuracyMode ?? "STANDARD";
   const cacheRef = useRef<Map<string, PositionEval>>(new Map());
   const workerRef = useRef<Worker | null>(null);
   const readyRef = useRef<Promise<Worker> | null>(null);
@@ -512,7 +530,7 @@ export function useChessAnalysis(
 
   useEffect(() => {
     if (typeof window === "undefined" || !enabled) return;
-    const keyFn = (f: string) => `${engineMode}:${f}`;
+    const keyFn = (f: string) => `${engineMode}:${depth}:${multiPv2 ? 2 : 1}:${f}`;
     const missing = fensToAnalyze.filter((f) => !cacheRef.current.has(keyFn(f)));
     if (missing.length === 0) {
       setIsAnalyzing(false);
@@ -552,24 +570,34 @@ export function useChessAnalysis(
         let latestCp = 0;
         let latestMate: number | null = null;
         let latestDepth = 0;
+        let secondBestCp: number | null = null;
         const onMsg = (e: MessageEvent<string>) => {
           const line = typeof e.data === "string" ? e.data : String(e.data);
           if (line.startsWith("info ") && line.includes(" score ")) {
             if (line.includes("upperbound") || line.includes("lowerbound")) return;
+            const pvM = /\bmultipv (\d+)/.exec(line);
+            const pvIdx = pvM ? Number(pvM[1]) : 1;
             const dM = /\bdepth (\d+)/.exec(line);
             const dV = dM ? Number(dM[1]) : 0;
-            if (dV < latestDepth) return;
-            latestDepth = dV;
             const mM = /\bscore mate (-?\d+)/.exec(line);
             const cM = /\bscore cp (-?\d+)/.exec(line);
+            let parsedMate: number | null = null;
+            let parsedCp = 0;
             if (mM) {
               const rm = Number(mM[1]);
-              latestMate = turn === "b" ? -rm : rm;
-              latestCp = latestMate > 0 ? 1500 : -1500;
+              parsedMate = turn === "b" ? -rm : rm;
+              parsedCp = parsedMate > 0 ? 1500 : -1500;
             } else if (cM) {
-              latestMate = null;
-              latestCp = turn === "b" ? -Number(cM[1]) : Number(cM[1]);
+              parsedCp = turn === "b" ? -Number(cM[1]) : Number(cM[1]);
             }
+            if (pvIdx === 2) {
+              if (dV >= latestDepth - 1) secondBestCp = parsedCp;
+              return;
+            }
+            if (dV < latestDepth) return;
+            latestDepth = dV;
+            latestMate = parsedMate;
+            latestCp = parsedCp;
           } else if (line.startsWith("bestmove ")) {
             worker.removeEventListener("message", onMsg);
             const uci = line.split(" ")[1];
@@ -582,11 +610,13 @@ export function useChessAnalysis(
               bestMoveSan: uciToSan(fen, cleanUci),
               depth: latestDepth,
               winPctWhite: cpToWinPct(latestCp, latestMate),
+              secondBestCp: multiPv2 ? secondBestCp : null,
               source: "STOCKFISH",
             });
           }
         };
         worker.addEventListener("message", onMsg);
+        worker.postMessage(`setoption name MultiPV value ${multiPv2 ? 2 : 1}`);
         worker.postMessage(`position fen ${fen}`);
         worker.postMessage(`go depth ${depth}`);
       });
@@ -613,7 +643,7 @@ export function useChessAnalysis(
     return () => {
       cancelled = true;
     };
-  }, [fensToAnalyze, depth, engineMode, enabled]);
+  }, [fensToAnalyze, depth, engineMode, enabled, multiPv2]);
 
   useEffect(() => {
     return () => {
@@ -625,7 +655,7 @@ export function useChessAnalysis(
 
   return useMemo(() => {
     void evalVersion;
-    const keyFn = (f: string) => `${engineMode}:${f}`;
+    const keyFn = (f: string) => `${engineMode}:${depth}:${multiPv2 ? 2 : 1}:${f}`;
     const evalsByPly: Record<number, PositionEval> = {};
     const sEv = cacheRef.current.get(keyFn(START_FEN));
     if (sEv) evalsByPly[0] = sEv;
@@ -633,8 +663,8 @@ export function useChessAnalysis(
     const analyzedMoves: Record<number, AnalyzedMove> = {};
     const countsWhite = emptyCounts();
     const countsBlack = emptyCounts();
-    const accW: number[] = [];
-    const accB: number[] = [];
+    const accW: Array<{ acc: number; weight: number }> = [];
+    const accB: Array<{ acc: number; weight: number }> = [];
     const hasOpening = Boolean(detectChessOpening(moves));
 
     for (let i = 0; i < moves.length; i++) {
@@ -646,18 +676,26 @@ export function useChessAnalysis(
       if (evB && evA) {
         const am = classifyMove(m, evB, evA, hasOpening);
         analyzedMoves[m.ply] = am;
+        const weight =
+          accuracyMode === "WEIGHTED"
+            ? 1 + Math.min(1.5, Math.abs(evB.cp - evA.cp) / 150 + (am.winPctDrop > 5 ? 0.5 : 0))
+            : 1;
         if (m.color === "w") {
           countsWhite[am.classification] += 1;
-          accW.push(am.accuracy);
+          accW.push({ acc: am.accuracy, weight });
         } else {
           countsBlack[am.classification] += 1;
-          accB.push(am.accuracy);
+          accB.push({ acc: am.accuracy, weight });
         }
       }
     }
 
-    const avg = (a: number[]) =>
-      a.length === 0 ? 0 : Math.round((a.reduce((s, v) => s + v, 0) / a.length) * 10) / 10;
+    const avg = (a: Array<{ acc: number; weight: number }>) => {
+      if (a.length === 0) return 0;
+      const wSum = a.reduce((s, v) => s + v.weight, 0);
+      const total = a.reduce((s, v) => s + v.acc * v.weight, 0);
+      return Math.round((total / Math.max(1, wSum)) * 10) / 10;
+    };
     const doneCount = fensToAnalyze.filter((f) => cacheRef.current.has(keyFn(f))).length;
     return {
       whiteAccuracy: avg(accW),
@@ -669,5 +707,5 @@ export function useChessAnalysis(
       isAnalyzing,
       progress: fensToAnalyze.length === 0 ? 100 : Math.round((doneCount / fensToAnalyze.length) * 100),
     };
-  }, [moves, fensToAnalyze, isAnalyzing, evalVersion, engineMode]);
+  }, [moves, fensToAnalyze, isAnalyzing, evalVersion, engineMode, depth, multiPv2, accuracyMode]);
 }

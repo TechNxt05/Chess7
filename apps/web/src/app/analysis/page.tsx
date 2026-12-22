@@ -41,6 +41,7 @@ import {
   CLASSIFICATION_META,
   formatEvalLabel,
   useChessAnalysis,
+  type AccuracyMode,
   type AnalysisEngineMode,
 } from "@/lib/chessAnalysis";
 import {
@@ -77,6 +78,10 @@ function AnalysisContent() {
 
   const [flipped, setFlipped] = useState(false);
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
+  const [analysisEnabled, setAnalysisEnabled] = useState(true);
+  const [analysisDepth, setAnalysisDepth] = useState<13 | 17>(13);
+  const [multiPv2, setMultiPv2] = useState(false);
+  const [accuracyMode, setAccuracyMode] = useState<AccuracyMode>("STANDARD");
   const [pgnInput, setPgnInput] = useState("");
   const [predictorTier, setPredictorTier] = useState<PredictorRatingTier>("GM_2500");
   const [predictorPlayer, setPredictorPlayer] = useState("");
@@ -149,7 +154,10 @@ function AnalysisContent() {
   const currentNode = moveTree.nodes[currentNodeId] ?? moveTree.nodes[moveTree.rootId];
   const lineNodes = useMemo(() => getLineFromNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
   const lineRecords = useMemo(() => toMoveRecords(lineNodes), [lineNodes]);
-  const analysis = useChessAnalysis(lineRecords, 13, engineMode);
+  const analysis = useChessAnalysis(lineRecords, analysisDepth, engineMode, analysisEnabled, {
+    multiPv2,
+    accuracyMode,
+  });
 
   const treeRows = useMemo(() => getTreeRows(moveTree), [moveTree]);
   const mainLineRow = treeRows[0];
@@ -348,25 +356,63 @@ function AnalysisContent() {
             Stockfish 19 NNUE + Lichess Cloud Eval • Alternate Line Explorer • Opening Explorer • Syzygy 7-Piece
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-xl border border-white/10 bg-white/5 p-0.5 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setEngineMode("STOCKFISH")}
-              className={`rounded-lg px-3 py-1.5 ${engineMode === "STOCKFISH" ? "bg-amber-400 text-slate-950" : "text-slate-300"
-                }`}
-            >
-              Stockfish 19
-            </button>
-            <button
-              type="button"
-              onClick={() => setEngineMode("LICHESS")}
-              className={`rounded-lg px-3 py-1.5 ${engineMode === "LICHESS" ? "bg-amber-400 text-slate-950" : "text-slate-300"
-                }`}
-            >
-              Lichess Cloud
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAnalysisEnabled((v) => !v)}
+            className={`rounded-xl px-3 py-1.5 text-xs font-black transition ${
+              analysisEnabled
+                ? "bg-emerald-400/20 text-emerald-300 ring-1 ring-emerald-400/40"
+                : "bg-white/10 text-slate-400"
+            }`}
+          >
+            Analysis: {analysisEnabled ? "ON" : "OFF"}
+          </button>
+          <select
+            value={engineMode === "LICHESS" ? "LICHESS" : analysisDepth === 17 ? "SF17" : "SF13"}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "LICHESS") {
+                setEngineMode("LICHESS");
+              } else if (v === "SF17") {
+                setEngineMode("STOCKFISH");
+                setAnalysisDepth(17);
+              } else {
+                setEngineMode("STOCKFISH");
+                setAnalysisDepth(13);
+              }
+            }}
+            aria-label="Analysis Engine Model"
+            className="rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white outline-none"
+          >
+            <option value="SF13">Stockfish 19 Lite (d13)</option>
+            <option value="SF17">Stockfish 19 Deep (d17)</option>
+            <option value="LICHESS">Lichess Cloud (NNUE)</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setMultiPv2((v) => !v)}
+            title="Verify Great (!) & Brilliant (!!) moves with 2-line MultiPV check"
+            className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+              multiPv2
+                ? "bg-cyan-400 text-slate-950"
+                : "border border-white/15 bg-white/5 text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            MultiPV-2 (! / !!)
+          </button>
+          <button
+            type="button"
+            onClick={() => setAccuracyMode((m) => (m === "STANDARD" ? "WEIGHTED" : "STANDARD"))}
+            title="Toggle between Standard Lichess accuracy and Volatility-Weighted (CAPS-style) accuracy"
+            className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+              accuracyMode === "WEIGHTED"
+                ? "bg-amber-400 text-slate-950"
+                : "border border-white/15 bg-white/5 text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            Accuracy: {accuracyMode === "WEIGHTED" ? "Weighted" : "Standard"}
+          </button>
           <button
             type="button"
             onClick={() => {
