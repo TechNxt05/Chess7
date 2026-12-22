@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import type { LabModelAnalysisResult, LabModelId } from "@chess7/shared-types";
@@ -52,6 +53,7 @@ export default function AiDebateArenaPage() {
   const [record, setRecord] = useState<DebateRecord | null>(null);
   const [history, setHistory] = useState<DebateRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [showHeatmap, setShowHeatmap] = useState(false);
 
   useEffect(() => {
     try {
@@ -190,8 +192,27 @@ export default function AiDebateArenaPage() {
             turnColor={chess.turn() === "w" ? "white" : "black"}
             movableColor={chess.turn() === "w" ? "white" : "black"}
             dests={dests}
+            showHeatmap={showHeatmap}
             onMove={handleBoardMove}
           />
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowHeatmap((h) => !h)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                showHeatmap ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-cyan-200 hover:bg-white/20"
+              }`}
+            >
+              {showHeatmap ? "Heatmap: ON" : "Control Heatmap"}
+            </button>
+            <Link
+              href={`/play?mode=bot&fen=${encodeURIComponent(fen)}`}
+              className="rounded-lg bg-emerald-400/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/30"
+            >
+              Play From Here vs Bot →
+            </Link>
+          </div>
 
           <div className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => (

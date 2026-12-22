@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Chess } from "chess.js";
 import type { LabModelAnalysisResult, LabModelId } from "@chess7/shared-types";
 import { ArrowLeftRight, Copy, Loader2, Pause, Play, Radio, RotateCcw, Swords, Volume2, VolumeX } from "lucide-react";
@@ -62,6 +63,7 @@ export default function ChessLabBattlesPage() {
   const [broadcastProvider, setBroadcastProvider] = useState<"groq" | "gemini" | "openrouter">("groq");
   const [speechEnabled, setSpeechEnabled] = useState(false);
   const [commentaryFeed, setCommentaryFeed] = useState<BroadcastEntry[]>([]);
+  const [showHeatmap, setShowHeatmap] = useState(false);
   const speechRef = useRef(false);
   speechRef.current = speechEnabled;
 
@@ -277,18 +279,35 @@ export default function ChessLabBattlesPage() {
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="space-y-4 lg:col-span-6">
         <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-black text-white">
               <Swords className="h-4 w-4 text-rose-400" />
               {whiteModel} (W) vs {blackModel} (B)
             </div>
-            {resultText && (
-              <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-black text-amber-300">
-                {resultText}
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowHeatmap((h) => !h)}
+                className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                  showHeatmap ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-cyan-200 hover:bg-white/20"
+                }`}
+              >
+                {showHeatmap ? "Heatmap: ON" : "Heatmap"}
+              </button>
+              <Link
+                href={`/play?mode=bot&fen=${encodeURIComponent(fen)}`}
+                className="rounded-lg bg-emerald-400/20 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-400/30"
+              >
+                Play vs Bot →
+              </Link>
+              {resultText && (
+                <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-black text-amber-300">
+                  {resultText}
+                </span>
+              )}
+            </div>
           </div>
-          <Chess7Board fen={fen} movableColor="none" premovable={false} />
+          <Chess7Board fen={fen} showHeatmap={showHeatmap} movableColor="none" premovable={false} />
         </div>
       </div>
 

@@ -305,12 +305,12 @@ function AnalysisContent() {
   const graphPoints =
     evalPlies.length > 1
       ? evalPlies
-          .map((p, idx) => {
-            const x = (idx / Math.max(1, evalPlies.length - 1)) * 280;
-            const y = 56 - ((analysis.evalsByPly[p]?.winPctWhite ?? 50) / 100) * 52;
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-          })
-          .join(" ")
+        .map((p, idx) => {
+          const x = (idx / Math.max(1, evalPlies.length - 1)) * 280;
+          const y = 56 - ((analysis.evalsByPly[p]?.winPctWhite ?? 50) / 100) * 52;
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(" ")
       : "0,28 280,28";
 
   return (
@@ -327,18 +327,16 @@ function AnalysisContent() {
             <button
               type="button"
               onClick={() => setEngineMode("STOCKFISH")}
-              className={`rounded-lg px-3 py-1.5 ${
-                engineMode === "STOCKFISH" ? "bg-amber-400 text-slate-950" : "text-slate-300"
-              }`}
+              className={`rounded-lg px-3 py-1.5 ${engineMode === "STOCKFISH" ? "bg-amber-400 text-slate-950" : "text-slate-300"
+                }`}
             >
               Stockfish 19
             </button>
             <button
               type="button"
               onClick={() => setEngineMode("LICHESS")}
-              className={`rounded-lg px-3 py-1.5 ${
-                engineMode === "LICHESS" ? "bg-amber-400 text-slate-950" : "text-slate-300"
-              }`}
+              className={`rounded-lg px-3 py-1.5 ${engineMode === "LICHESS" ? "bg-amber-400 text-slate-950" : "text-slate-300"
+                }`}
             >
               Lichess Cloud
             </button>
@@ -383,9 +381,8 @@ function AnalysisContent() {
               <div className="w-full flex-1 bg-slate-900" />
               <div className="w-full bg-white transition-all duration-300" style={{ height: `${winWhite}%` }} />
               <span
-                className={`absolute left-0 right-0 text-center text-[9px] font-black ${
-                  winWhite >= 50 ? "bottom-1 text-slate-900" : "top-1 text-white"
-                }`}
+                className={`absolute left-0 right-0 text-center text-[9px] font-black ${winWhite >= 50 ? "bottom-1 text-slate-900" : "top-1 text-white"
+                  }`}
               >
                 {formatEvalLabel(currentEval)}
               </span>
@@ -482,9 +479,8 @@ function AnalysisContent() {
             <button
               type="button"
               onClick={() => setShowHeatmap((h) => !h)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
-                showHeatmap ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-white"
-              }`}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold ${showHeatmap ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-white"
+                }`}
             >
               {showHeatmap ? "Heatmap: ON" : "Control Heatmap"}
             </button>
@@ -494,9 +490,8 @@ function AnalysisContent() {
                 setQuantumStep(1);
                 setShowQuantumSplit((s) => !s);
               }}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
-                showQuantumSplit ? "bg-purple-400 text-slate-950" : "bg-white/10 text-white"
-              }`}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold ${showQuantumSplit ? "bg-purple-400 text-slate-950" : "bg-white/10 text-white"
+                }`}
             >
               {showQuantumSplit ? "Split What-If: ON" : "Quantum Split"}
             </button>
@@ -580,11 +575,10 @@ function AnalysisContent() {
                     <button
                       type="button"
                       onClick={() => setCurrentNodeId(moveTree.rootId)}
-                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
-                        currentNode.id === moveTree.rootId
-                          ? "bg-amber-400 text-slate-950"
-                          : "bg-white/10 text-slate-300 hover:bg-white/20"
-                      }`}
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${currentNode.id === moveTree.rootId
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-white/10 text-slate-300 hover:bg-white/20"
+                        }`}
                     >
                       start
                     </button>
@@ -606,11 +600,10 @@ function AnalysisContent() {
                           type="button"
                           onClick={() => setCurrentNodeId(m.id)}
                           style={!isSelected && !row.isMainLine ? { color: row.branchColor } : undefined}
-                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold transition ${
-                            isSelected
-                              ? "bg-amber-400 text-slate-950"
-                              : "bg-white/10 text-slate-200 hover:bg-white/20"
-                          }`}
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold transition ${isSelected
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-white/10 text-slate-200 hover:bg-white/20"
+                            }`}
                         >
                           <span>
                             {m.moveNumber}
@@ -771,11 +764,10 @@ function AnalysisContent() {
                     key={t.id}
                     type="button"
                     onClick={() => setPredictorTier(t.id)}
-                    className={`rounded-lg px-2 py-1 text-[10px] font-black ${
-                      predictorTier === t.id
-                        ? "bg-amber-400 text-slate-950"
-                        : "bg-white/10 text-slate-300 hover:bg-white/20"
-                    }`}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-black ${predictorTier === t.id
+                      ? "bg-amber-400 text-slate-950"
+                      : "bg-white/10 text-slate-300 hover:bg-white/20"
+                      }`}
                   >
                     {t.label}
                   </button>
@@ -793,11 +785,10 @@ function AnalysisContent() {
               <button
                 type="button"
                 onClick={() => setShowPredictorArrows((v) => !v)}
-                className={`rounded-lg px-2.5 py-1.5 text-[10px] font-black ${
-                  showPredictorArrows
-                    ? "bg-cyan-400 text-slate-950"
-                    : "bg-white/10 text-slate-300 hover:bg-white/20"
-                }`}
+                className={`rounded-lg px-2.5 py-1.5 text-[10px] font-black ${showPredictorArrows
+                  ? "bg-cyan-400 text-slate-950"
+                  : "bg-white/10 text-slate-300 hover:bg-white/20"
+                  }`}
               >
                 {showPredictorArrows ? "Prob Arrows: ON" : "Prob Arrows: OFF"}
               </button>
@@ -910,9 +901,8 @@ function AnalysisContent() {
             </div>
             {importStatus && (
               <div
-                className={`text-[11px] font-bold ${
-                  importStatus.ok ? "text-emerald-300" : "text-rose-300"
-                }`}
+                className={`text-[11px] font-bold ${importStatus.ok ? "text-emerald-300" : "text-rose-300"
+                  }`}
               >
                 {importStatus.text}
               </div>

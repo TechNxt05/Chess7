@@ -5,10 +5,11 @@ import Link from "next/link";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import type { LabModelAnalysisResult, LabModelId } from "@chess7/shared-types";
-import { Brain, Copy, Flag, Loader2, RotateCcw, Undo2 } from "lucide-react";
+import { Brain, Copy, Flag, Loader2, Mic, RotateCcw, Undo2 } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { apiFetch } from "@/lib/api";
 import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
+import { parseSpokenChessMove, startVoiceMoveRecognition } from "@/lib/voiceChess";
 
 const AI_OPPONENTS: Array<{ id: LabModelId; label: string }> = [
   { id: "stockfish-wasm", label: "Stockfish 19 (Browser WASM — Free)" },
@@ -31,6 +32,8 @@ export default function ChessLabPlayPage() {
   const [thinking, setThinking] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
 
   const chess = useMemo(() => {
     const c = new Chess();
@@ -182,6 +185,39 @@ export default function ChessLabPlayPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setShowHeatmap((h) => !h)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                  showHeatmap
+                    ? "border-cyan-400 bg-cyan-400/20 text-cyan-200"
+                    : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                {showHeatmap ? "Heatmap: ON" : "Heatmap"}
+              </button>
+              <button
+                type="button"
+                disabled={!isPlayerTurn || thinking}
+                onClick={() => {
+                  setVoiceStatus("Listening...");
+                  startVoiceMoveRecognition(
+                    (transcript) => {
+                      const mv = parseSpokenChessMove(transcript, fen);
+                      if (mv) {
+                        setVoiceStatus(`Heard "${transcript}" → ${mv.san}`);
+                        handlePlayerMove(mv.from, mv.to, mv.promotion);
+                      } else {
+                        setVoiceStatus(`Heard "${transcript}" — no legal move matched`);
+                      }
+                    },
+                    (err) => setVoiceStatus(err)
+                  );
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-purple-400/35 bg-purple-500/15 px-2.5 py-1 text-[11px] font-bold text-purple-200 hover:bg-purple-500/25 disabled:opacity-50"
+              >
+                <Mic className="h-3.5 w-3.5" /> Speak Move
+              </button>
+              <button
+                type="button"
                 onClick={() => setResigned(true)}
                 disabled={isGameOver}
                 className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
@@ -190,6 +226,11 @@ export default function ChessLabPlayPage() {
               </button>
             </div>
           </div>
+          {voiceStatus && (
+            <div className="mb-2 rounded-lg bg-purple-500/15 px-3 py-1 text-[11px] font-bold text-purple-200">
+              {voiceStatus}
+            </div>
+          )}
 
           <Chess7Board
             fen={fen}
@@ -197,6 +238,7 @@ export default function ChessLabPlayPage() {
             turnColor={chess.turn() === "w" ? "white" : "black"}
             movableColor={isPlayerTurn ? (playerColor === "w" ? "white" : "black") : "none"}
             dests={dests}
+            showHeatmap={showHeatmap}
             onMove={handlePlayerMove}
             premovable={false}
           />

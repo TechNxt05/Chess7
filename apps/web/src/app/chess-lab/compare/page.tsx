@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import { summarizeComparison } from "@chess7/evaluation";
@@ -63,6 +64,7 @@ export default function ChessLabComparePage() {
   ]);
   const [movetimeMs, setMovetimeMs] = useState(700);
   const [guessMode, setGuessMode] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useState(false);
   const [userGuess, setUserGuess] = useState<{ uci: string; san: string } | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [results, setResults] = useState<LabModelAnalysisResult[]>([]);
@@ -236,6 +238,23 @@ export default function ChessLabComparePage() {
               </button>
               <button
                 type="button"
+                onClick={() => setShowHeatmap((h) => !h)}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold ${
+                  showHeatmap
+                    ? "border-cyan-400 bg-cyan-400/20 text-cyan-200"
+                    : "border-white/15 bg-white/5 text-slate-300 hover:bg-white/10"
+                }`}
+              >
+                {showHeatmap ? "Heatmap: ON" : "Heatmap"}
+              </button>
+              <Link
+                href={`/play?mode=bot&fen=${encodeURIComponent(chess.fen())}`}
+                className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/25"
+              >
+                Play vs Bot →
+              </Link>
+              <button
+                type="button"
                 onClick={() => applyFen(START_FEN)}
                 className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/10"
               >
@@ -250,6 +269,7 @@ export default function ChessLabComparePage() {
             movableColor={chess.turn() === "w" ? "white" : "black"}
             dests={dests}
             arrows={arrows}
+            showHeatmap={showHeatmap}
             onMove={handleBoardMove}
             premovable={false}
           />

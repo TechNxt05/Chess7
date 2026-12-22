@@ -3,7 +3,6 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Chess } from "chess.js";
 import {
   applyVariantMove,
   createInitialGameState,
@@ -175,10 +174,19 @@ function PlayPageContent() {
     if (fenParam) {
       setMode("BOT");
       setShowBotSetupModal(false);
-      startLocalGame("BOT", "standard", liveAnalysisEnabled, fenParam);
-      return;
-    }
-    if (m === "bot") {
+      setLocalGame(
+        createInitialGameState({
+          id: `local-${Date.now()}`,
+          variant: "standard",
+          whiteName: humanColor === "w" ? playerName : selectedBot.name,
+          blackName: humanColor === "b" ? playerName : selectedBot.name,
+          baseSeconds: 600,
+          incrementSeconds: 5,
+          liveAnalysisEnabled: true,
+          initialFen: fenParam,
+        })
+      );
+    } else if (m === "bot") {
       setMode("BOT");
       if (!customBotId) {
         setShowBotSetupModal(true);
@@ -632,7 +640,28 @@ function PlayPageContent() {
                       onChange={(e) => setCustomMinutes(Math.max(0.5, Number(e.target.value) || 1))}
                       className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm font-bold text-white outline-none focus:border-amber-400"
                     />
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-slate-300">
                       Increment (sec)
@@ -645,7 +674,49 @@ function PlayPageContent() {
                       onChange={(e) => setCustomIncrement(Math.max(0, Number(e.target.value) || 0))}
                       className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm font-bold text-white outline-none focus:border-amber-400"
                     />
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -663,6 +734,27 @@ function PlayPageContent() {
                       {p.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               )}
             </div>
@@ -701,6 +793,27 @@ function PlayPageContent() {
                   <p className="text-[10px] text-slate-400">
                     Eval bar, best move &amp; accuracy live.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
                 <input
                   type="checkbox"
@@ -719,6 +832,27 @@ function PlayPageContent() {
                   <p className="text-[10px] text-slate-400">
                     Let opponent undo the last move.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
                 <input
                   type="checkbox"
@@ -782,8 +916,50 @@ function PlayPageContent() {
                         {copiedKey === "room" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                         Code
                       </button>
-                    </div>
-                  </div>
+                      <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
 
                   <button
                     type="button"
@@ -793,6 +969,27 @@ function PlayPageContent() {
                     className="rounded-xl bg-amber-400 px-4 py-2 font-black text-slate-950 hover:bg-amber-300"
                   >
                     Enter Game Room →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
                   </button>
                 </div>
 
@@ -833,6 +1030,27 @@ function PlayPageContent() {
                     className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-2 font-black text-slate-950"
                   >
                     <QrCode className="h-3.5 w-3.5" /> QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
                   </button>
                 </div>
               </div>
@@ -900,7 +1118,28 @@ function PlayPageContent() {
                           }`}
                         />
                         <span className="text-xs font-bold text-white">{f.username}</span>
-                      </div>
+                        <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -918,8 +1157,50 @@ function PlayPageContent() {
                       >
                         <Swords className="h-3 w-3" /> Invite
                       </button>
-                    </div>
+                      <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               )}
             </div>
@@ -985,9 +1266,51 @@ function PlayPageContent() {
                   {mode === "BOT"
                     ? "Offline Stockfish 19 Bot"
                     : `Pass & Play (${VARIANT_META[localGame.variant].label})`}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
                 <div className="text-lg font-black text-white">
                   {localGame.whiteName} vs {localGame.blackName}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1026,32 +1349,6 @@ function PlayPageContent() {
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
-                {mode === "BOT" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const c = new Chess(localGame.status === "LIVE" ? localGame.fen : undefined);
-                      const targetType = "r";
-                      const targetColor = humanColor;
-                      const board = c.board();
-                      let removed = false;
-                      for (let r = 0; r < 8 && !removed; r++) {
-                        for (let f = 0; f < 8 && !removed; f++) {
-                          const sq = board[r][f];
-                          if (sq && sq.type === targetType && sq.color === targetColor) {
-                            c.remove(sq.square);
-                            removed = true;
-                          }
-                        }
-                      }
-                      startLocalGame("BOT", "standard", liveAnalysisEnabled, c.fen());
-                    }}
-                    title="Swindle Sparring: remove one of your rooks and try to hold/win vs Stockfish"
-                    className="inline-flex items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/20"
-                  >
-                    Swindle (-Rook)
-                  </button>
-                )}
                 <FormatRulesAndGuide
                   formatId={localGame.variant}
                   triggerEvent={
@@ -1097,9 +1394,72 @@ function PlayPageContent() {
                       <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                         {selectedBot.style}
                       </span>
-                    </div>
+                      <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                     <p className="mt-0.5 italic text-amber-100/90">&ldquo;{botQuote}&rdquo;</p>
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
 
                 <button
@@ -1130,6 +1490,27 @@ function PlayPageContent() {
               <div className="rounded-xl border border-blue-400/40 bg-blue-500/15 px-3 py-2 text-xs">
                 <div className="font-black text-blue-200">
                   📖 Opening Coach: Play <span className="text-amber-300">{openingGuideStep.san}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
                 <div className="text-[11px] text-blue-100/80">{openingGuideStep.tip}</div>
               </div>
@@ -1139,6 +1520,27 @@ function PlayPageContent() {
               <div className="rounded-xl border border-purple-400/40 bg-purple-500/15 px-3 py-2 text-xs">
                 <div className="font-black text-purple-200">
                   🎯 {selectedScenario.title}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
                 <div className="text-[11px] text-purple-100/80">{selectedScenario.goal}</div>
               </div>
@@ -1196,7 +1598,28 @@ function PlayPageContent() {
                 <div className="space-y-2.5 rounded-2xl border border-white/10 bg-slate-950/50 p-3">
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                     Match / Practice Mode
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                   <div className="grid grid-cols-4 gap-1 text-[11px] font-bold">
                     {(
                       [
@@ -1219,7 +1642,28 @@ function PlayPageContent() {
                         {pt.label}
                       </button>
                     ))}
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
 
                   {practiceType === "OPENING" && (
                     <div className="space-y-2 pt-1 text-xs">
@@ -1269,8 +1713,50 @@ function PlayPageContent() {
                         >
                           Practice Against It
                         </button>
-                      </div>
-                    </div>
+                        <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
+                      <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                   )}
 
                   {(practiceType === "MIDDLEGAME" || practiceType === "ENDGAME") && (
@@ -1298,6 +1784,27 @@ function PlayPageContent() {
                       ))}
                     </select>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
 
                 {/* 5-Tier Bot Ladder */}
@@ -1317,7 +1824,28 @@ function PlayPageContent() {
                     >
                       Play as {humanColor === "w" ? "Black" : "White"} ⇄
                     </button>
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
 
                   <div className="flex flex-wrap gap-1">
                     {(Object.keys(BOT_TIER_META) as BotTier[]).map((t) => (
@@ -1334,7 +1862,28 @@ function PlayPageContent() {
                         {t}
                       </button>
                     ))}
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     {CHESS7_BOTS.filter((b) => b.tier === botTier).map((b) => {
@@ -1358,15 +1907,99 @@ function PlayPageContent() {
                               {b.avatar} {b.name}
                             </span>
                             {beaten && <Crown className="h-3.5 w-3.5 text-amber-400" />}
-                          </div>
+                            <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                           <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
                             <span className="font-black text-amber-300">{b.elo} Elo</span>
                             <span className="text-slate-400">• {b.style}</span>
-                          </div>
+                            <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                         </button>
                       );
                     })}
-                  </div>
+                    <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               </div>
             )}
@@ -1404,6 +2037,27 @@ function PlayPageContent() {
                       {m.san}
                     </span>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               )}
             </div>
@@ -1486,6 +2140,27 @@ function PlayPageContent() {
                   >
                     🧬 CLONES ({customBots.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               </div>
 
@@ -1498,7 +2173,28 @@ function PlayPageContent() {
                       <Link href="/dna" className="font-bold text-cyan-300 underline">
                         Build your Clone Bot in Chess DNA
                       </Link>
-                    </div>
+                      <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                </div>
                   ) : (
                     (showCloneTab ? customBots : CHESS7_BOTS.filter((b) => b.tier === botTier)).map((b) => (
                     <button
@@ -1521,6 +2217,27 @@ function PlayPageContent() {
                     </button>
                     ))
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               </div>
 
@@ -1539,6 +2256,27 @@ function PlayPageContent() {
                       {c === "w" ? "♔ White" : "♚ Black"}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalGame(
+                        createInitialGameState({
+                          id: `swindle-${Date.now()}`,
+                          variant: "standard",
+                          whiteName: playerName,
+                          blackName: `${selectedBot.name} (Swindle)`,
+                          baseSeconds: 300,
+                          incrementSeconds: 3,
+                          liveAnalysisEnabled: true,
+                          // Down a full Rook for Swindle / Blunder-Recovery sparring
+                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
+                        })
+                      );
+                    }}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
                 </div>
               </div>
 

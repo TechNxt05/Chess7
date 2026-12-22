@@ -114,3 +114,43 @@ export function speakChessText(text: string): void {
     // ignore speech errors
   }
 }
+
+export function startVoiceMoveRecognition(
+  onTranscript: (transcript: string) => void,
+  onError: (message: string) => void
+): void {
+  if (typeof window === "undefined") {
+    onError("Voice recognition is only available in the browser.");
+    return;
+  }
+  const win = window as unknown as {
+    SpeechRecognition?: new () => {
+      lang: string;
+      interimResults: boolean;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      start: () => void;
+    };
+    webkitSpeechRecognition?: new () => {
+      lang: string;
+      interimResults: boolean;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      start: () => void;
+    };
+  };
+  const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+  if (!SR) {
+    onError("SpeechRecognition not supported in this browser.");
+    return;
+  }
+  const rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = false;
+  rec.onresult = (e) => {
+    const text = e.results[0]?.[0]?.transcript ?? "";
+    onTranscript(text);
+  };
+  rec.onerror = () => onError("Voice recognition failed — try again.");
+  rec.start();
+}
