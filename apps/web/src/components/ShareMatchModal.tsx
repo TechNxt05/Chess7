@@ -258,6 +258,108 @@ export function ShareMatchModal({
     recorder.stop();
   };
 
+  const handleExportShortsVideo = async () => {
+    if (typeof document === "undefined" || typeof MediaRecorder === "undefined") return;
+    setRecordingVideo(true);
+
+    const shortsCanvas = document.createElement("canvas");
+    shortsCanvas.width = 720;
+    shortsCanvas.height = 1280;
+    const ctx = shortsCanvas.getContext("2d");
+    if (!ctx) {
+      setRecordingVideo(false);
+      return;
+    }
+
+    const stream = shortsCanvas.captureStream(30);
+    const recorder = new MediaRecorder(stream, {
+      mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? "video/webm;codecs=vp9"
+        : "video/webm",
+    });
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${whiteName}-vs-${blackName}-short-9x16.webm`.replace(/\s+/g, "_");
+      a.click();
+      URL.revokeObjectURL(url);
+      setRecordingVideo(false);
+    };
+
+    const replay = new Chess(initialFen || undefined);
+    const climaxStart = Math.max(0, moves.length - 12);
+    for (let i = 0; i < climaxStart; i++) {
+      try {
+        replay.move(moves[i].san);
+      } catch {
+        break;
+      }
+    }
+
+    const boardCanvas = document.createElement("canvas");
+    const drawShortFrame = (lastMove: [string, string] | null, moveLabel: string) => {
+      ctx.fillStyle = "#090d16";
+      ctx.fillRect(0, 0, 720, 1280);
+
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 24px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("CHESS7 HIGHLIGHT", 360, 95);
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText(`${whiteName} vs ${blackName}`, 360, 150);
+
+      drawChessDiagramOnCanvas(boardCanvas, {
+        fen: replay.fen(),
+        orientation,
+        lightSq: theme.lightSq,
+        darkSq: theme.darkSq,
+        highlightSq: theme.highlightLast,
+        lastMove,
+        whiteName,
+        blackName,
+        result,
+        coordinates: showCoords,
+      });
+      ctx.drawImage(boardCanvas, 30, 210, 660, 740);
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 40px monospace";
+      ctx.fillText(moveLabel, 360, 1045);
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(`Result: ${result} • chess7-one.vercel.app`, 360, 1130);
+    };
+
+    recorder.start();
+    drawShortFrame(null, climaxStart > 0 ? `Climax (Move ${Math.ceil((climaxStart + 1) / 2)})` : "Start");
+    await new Promise((r) => setTimeout(r, 600));
+
+    for (let i = climaxStart; i < moves.length; i++) {
+      try {
+        const played = replay.move(moves[i].san);
+        drawShortFrame(
+          played ? [played.from, played.to] : null,
+          `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : `${Math.floor(i / 2) + 1}... `}${moves[i].san}`
+        );
+      } catch {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, videoSpeedMs));
+    }
+
+    await new Promise((r) => setTimeout(r, 900));
+    recorder.stop();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="relative w-full max-w-lg rounded-3xl border border-white/15 bg-slate-900 p-5 shadow-2xl space-y-4">
@@ -496,22 +598,32 @@ export function ShareMatchModal({
               ref={videoCanvasRef}
               className="mx-auto max-h-60 w-auto rounded-xl border border-white/10"
             />
-            <button
-              type="button"
-              disabled={recordingVideo || moves.length === 0}
-              onClick={handleExportReplayVideo}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-            >
-              {recordingVideo ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Rendering Replay Video...
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4" /> Download Animated Replay (.webm)
-                </>
-              )}
-            </button>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={recordingVideo || moves.length === 0}
+                onClick={handleExportReplayVideo}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {recordingVideo ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Rendering...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" /> Full Replay (.webm)
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={recordingVideo || moves.length === 0}
+                onClick={handleExportShortsVideo}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" /> 9:16 Vertical Short
+              </button>
+            </div>
           </div>
         )}
 

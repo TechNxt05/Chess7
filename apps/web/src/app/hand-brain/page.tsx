@@ -23,6 +23,7 @@ export default function HandBrainLobbyPage() {
   const [tcIdx, setTcIdx] = useState(3); // 5+3
   const [preferredRole, setPreferredRole] = useState<"BRAIN" | "HAND" | "ANY">("ANY");
   const [preferredSeat, setPreferredSeat] = useState<HandBrainSeatKey>("wBrain");
+  const [variant, setVariant] = useState<"standard" | "chess960">("standard");
   const [lowTimeAutoHand, setLowTimeAutoHand] = useState(true);
   const [joinCode, setJoinCode] = useState("");
   const [queuing, setQueuing] = useState(false);
@@ -80,6 +81,7 @@ export default function HandBrainLobbyPage() {
           baseSeconds: tc.base,
           incrementSeconds: tc.inc,
           lowTimeAutoHand,
+          variant,
           playerId: pid,
           playerName: user?.username || guestName.trim() || "Player 7",
           rating: playerRating,
@@ -223,6 +225,33 @@ export default function HandBrainLobbyPage() {
                   }`}
                 >
                   {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-400">
+              Board Variant
+            </div>
+            <div className="flex gap-1.5 text-xs font-bold">
+              {(
+                [
+                  { id: "standard", label: "Standard" },
+                  { id: "chess960", label: "Chess960 (Fischer Random)" },
+                ] as const
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setVariant(v.id)}
+                  className={`rounded-xl px-3 py-1.5 ${
+                    variant === v.id
+                      ? "bg-amber-400 text-slate-950"
+                      : "bg-white/5 text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {v.label}
                 </button>
               ))}
             </div>

@@ -322,7 +322,13 @@ export default function EndgameUniversityPage() {
                 <h2 className="text-base font-black text-white">{selectedLesson.title}</h2>
                 <p className="text-xs text-slate-400">{selectedLesson.keyIdea}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`/play?mode=bot&fen=${encodeURIComponent(fen)}`}
+                  className="inline-flex items-center gap-1 rounded-xl bg-amber-400/20 px-3 py-1.5 text-xs font-black text-amber-300 hover:bg-amber-400/30"
+                >
+                  Play From Here vs Bot →
+                </a>
                 <button
                   type="button"
                   onClick={handleStepDemo}

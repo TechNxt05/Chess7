@@ -21,6 +21,7 @@ export default function BughouseLobbyPage() {
   const [guestName, setGuestName] = useState("Player 7");
   const [tcIdx, setTcIdx] = useState(0);
   const [preferredSeat, setPreferredSeat] = useState<BughouseSeatKey>("aWhite");
+  const [ruleset, setRuleset] = useState<"standard" | "kingofthehill">("standard");
   const [joinCode, setJoinCode] = useState("");
   const [queuing, setQueuing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +75,7 @@ export default function BughouseLobbyPage() {
         body: JSON.stringify({
           baseSeconds: tc.base,
           incrementSeconds: tc.inc,
+          ruleset,
           playerId: pid,
           playerName: user?.username || guestName.trim() || "Player 7",
           rating: playerRating,
@@ -203,6 +205,33 @@ export default function BughouseLobbyPage() {
                 {s.label}
               </button>
             ))}
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-400">
+              Ruleset
+            </div>
+            <div className="flex gap-1.5 text-xs font-bold">
+              {(
+                [
+                  { id: "standard", label: "Standard Bughouse" },
+                  { id: "kingofthehill", label: "King of the Hill" },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setRuleset(r.id)}
+                  className={`rounded-xl px-3 py-1.5 ${
+                    ruleset === r.id
+                      ? "bg-amber-400 text-slate-950"
+                      : "bg-white/5 text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <button

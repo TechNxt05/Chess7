@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Chess } from "chess.js";
 import {
   applyVariantMove,
   createInitialGameState,
@@ -170,6 +171,13 @@ function PlayPageContent() {
   useEffect(() => {
     const m = search.get("mode");
     const customBotId = search.get("customBotId");
+    const fenParam = search.get("fen");
+    if (fenParam) {
+      setMode("BOT");
+      setShowBotSetupModal(false);
+      startLocalGame("BOT", "standard", liveAnalysisEnabled, fenParam);
+      return;
+    }
     if (m === "bot") {
       setMode("BOT");
       if (!customBotId) {
@@ -178,6 +186,7 @@ function PlayPageContent() {
     } else if (m === "pass") {
       setMode("PASS_PLAY");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
   useEffect(() => {
@@ -1017,6 +1026,32 @@ function PlayPageContent() {
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share
                 </button>
+                {mode === "BOT" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const c = new Chess(localGame.status === "LIVE" ? localGame.fen : undefined);
+                      const targetType = "r";
+                      const targetColor = humanColor;
+                      const board = c.board();
+                      let removed = false;
+                      for (let r = 0; r < 8 && !removed; r++) {
+                        for (let f = 0; f < 8 && !removed; f++) {
+                          const sq = board[r][f];
+                          if (sq && sq.type === targetType && sq.color === targetColor) {
+                            c.remove(sq.square);
+                            removed = true;
+                          }
+                        }
+                      }
+                      startLocalGame("BOT", "standard", liveAnalysisEnabled, c.fen());
+                    }}
+                    title="Swindle Sparring: remove one of your rooks and try to hold/win vs Stockfish"
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Swindle (-Rook)
+                  </button>
+                )}
                 <FormatRulesAndGuide
                   formatId={localGame.variant}
                   triggerEvent={

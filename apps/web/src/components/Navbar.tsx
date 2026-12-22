@@ -72,6 +72,7 @@ const DROPDOWN_MENUS: Array<{
     icon: Brain,
     items: [
       { href: "/analysis", label: "Analysis Studio", desc: "Stockfish 19 + Lichess + AI Coach" },
+      { href: "/guess-master", label: "Guess the Master Move", desc: "Play famous GM games move-by-move" },
       { href: "/repertoires", label: "Repertoire Trainer", desc: "SM-2 spaced-repetition opening drill" },
       { href: "/prep", label: "Opponent Prep", desc: "Public/PGN scouting vs Master DB" },
       { href: "/dna", label: "Chess DNA & Clones", desc: "Personal style profile & Clone Bots" },

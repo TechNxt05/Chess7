@@ -90,6 +90,9 @@ function AnalysisContent() {
   const [repSide, setRepSide] = useState<"w" | "b">("w");
   const [repStatus, setRepStatus] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [showQuantumSplit, setShowQuantumSplit] = useState(false);
+  const [quantumStep, setQuantumStep] = useState(1);
   const [importLoading, setImportLoading] = useState(false);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -396,6 +399,7 @@ function AnalysisContent() {
                 movableColor="both"
                 dests={dests}
                 arrows={arrows}
+                showHeatmap={showHeatmap}
                 lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
                 squareBadge={(() => {
                   if (activeRetryMoment && retryBadge) return retryBadge;
@@ -415,6 +419,58 @@ function AnalysisContent() {
             </div>
           </div>
 
+          {showQuantumSplit && (() => {
+            const pvMoves = currentEval?.bestMoveUci ? [currentEval.bestMoveUci] : [];
+            const qChess = new Chess(displayFen);
+            let qLastMove: [string, string] | null = null;
+            for (let i = 0; i < Math.min(quantumStep, pvMoves.length); i++) {
+              const uci = pvMoves[i];
+              try {
+                const mv = qChess.move({
+                  from: uci.slice(0, 2),
+                  to: uci.slice(2, 4),
+                  promotion: uci.length > 4 ? (uci[4] as "q" | "r" | "b" | "n") : undefined,
+                });
+                qLastMove = [mv.from, mv.to];
+              } catch {
+                break;
+              }
+            }
+            return (
+              <div className="rounded-2xl border border-purple-400/35 bg-purple-500/10 p-3 text-xs">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="font-black text-purple-200">
+                    Quantum &quot;What-If&quot; Best Line ({pvMoves.slice(0, quantumStep).join(" ") || "Start"})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setQuantumStep((s) => Math.max(0, s - 1))}
+                      className="rounded bg-white/10 px-2 py-0.5 font-bold text-white"
+                    >
+                      &lt;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuantumStep((s) => Math.min(pvMoves.length, s + 1))}
+                      className="rounded bg-white/10 px-2 py-0.5 font-bold text-white"
+                    >
+                      &gt;
+                    </button>
+                  </div>
+                </div>
+                <div className="mx-auto max-w-[260px]">
+                  <Chess7Board
+                    fen={qChess.fen()}
+                    orientation={flipped ? "black" : "white"}
+                    movableColor="none"
+                    lastMove={qLastMove}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="flex flex-wrap justify-center gap-2">
             <button
               type="button"
@@ -423,6 +479,33 @@ function AnalysisContent() {
             >
               ⇄ Flip Board
             </button>
+            <button
+              type="button"
+              onClick={() => setShowHeatmap((h) => !h)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                showHeatmap ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-white"
+              }`}
+            >
+              {showHeatmap ? "Heatmap: ON" : "Control Heatmap"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuantumStep(1);
+                setShowQuantumSplit((s) => !s);
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                showQuantumSplit ? "bg-purple-400 text-slate-950" : "bg-white/10 text-white"
+              }`}
+            >
+              {showQuantumSplit ? "Split What-If: ON" : "Quantum Split"}
+            </button>
+            <Link
+              href={`/play?mode=bot&fen=${encodeURIComponent(displayFen)}`}
+              className="rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-emerald-300"
+            >
+              Play From Here vs Bot →
+            </Link>
             {bestUci && bestUci.length >= 4 && (
               <button
                 type="button"

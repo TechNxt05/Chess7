@@ -26,6 +26,7 @@ import { fetchExternalChessPgn, parseExternalChessUrl } from "./lib/externalImpo
 import { registerLabRoutes } from "./lab/routes.js";
 import { registerHandBrainRoutes } from "./handBrain/routes.js";
 import { registerBughouseRoutes } from "./bughouse/routes.js";
+import { registerMasterGamesRoutes } from "./masterGames/routes.js";
 import { ensurePuzzlesSeeded } from "./puzzles/importLichessCsv.js";
 import { registerPuzzleRoutes } from "./puzzles/routes.js";
 import { ensureRepertoireTablesExist, registerRepertoireRoutes } from "./repertoires/routes.js";
@@ -1768,6 +1769,7 @@ io.on("connection", (socket) => {
 await registerLabRoutes(app, io);
 await registerHandBrainRoutes(app, io);
 await registerBughouseRoutes(app, io);
+await registerMasterGamesRoutes(app);
 await registerPuzzleRoutes(app);
 await registerRepertoireRoutes(app);
 await registerDnaAndCustomBotRoutes(app);

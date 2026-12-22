@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { computeBoardControlHeatmap } from "@chess7/chess-engine";
 import { Chessground } from "chessground";
 import type { Api } from "chessground/api";
 import type { Config } from "chessground/config";
@@ -30,6 +31,7 @@ interface Chess7BoardProps {
   showCoordinates?: boolean;
   blindfoldMode?: "OFF" | "FULL" | "OPPONENT_ONLY";
   fogVisibleSquares?: Set<string> | null;
+  showHeatmap?: boolean;
 }
 
 export function Chess7Board({
@@ -47,6 +49,7 @@ export function Chess7Board({
   showCoordinates = true,
   blindfoldMode = "OFF",
   fogVisibleSquares = null,
+  showHeatmap = false,
 }: Chess7BoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
@@ -88,7 +91,17 @@ export function Chess7Board({
       cg.redrawAll();
     });
     ro.observe(containerRef.current);
-    return () => {
+    const heatmapBySquare = useMemo(() => {
+    if (!showHeatmap) return null;
+    try {
+      const list = computeBoardControlHeatmap(fen);
+      return new Map(list.map((item) => [item.square, item]));
+    } catch {
+      return null;
+    }
+  }, [showHeatmap, fen]);
+
+  return () => {
       ro.disconnect();
       cg.destroy();
       apiRef.current = null;
@@ -137,6 +150,16 @@ export function Chess7Board({
       })
       .join("")}</svg>`
   )}`;
+
+  const heatmapBySquare = useMemo(() => {
+    if (!showHeatmap) return null;
+    try {
+      const list = computeBoardControlHeatmap(fen);
+      return new Map(list.map((item) => [item.square, item]));
+    } catch {
+      return null;
+    }
+  }, [showHeatmap, fen]);
 
   return (
     <div className="relative mx-auto w-full min-w-0 max-w-[480px] select-none">
@@ -231,7 +254,17 @@ export function Chess7Board({
               const rankNum = orientation === "white" ? 8 - row : row + 1;
               const sq = `${String.fromCharCode(97 + fileIdx)}${rankNum}`;
               const visible = fogVisibleSquares.has(sq);
-              return (
+              const heatmapBySquare = useMemo(() => {
+    if (!showHeatmap) return null;
+    try {
+      const list = computeBoardControlHeatmap(fen);
+      return new Map(list.map((item) => [item.square, item]));
+    } catch {
+      return null;
+    }
+  }, [showHeatmap, fen]);
+
+  return (
                 <div
                   key={sq}
                   aria-hidden="true"
@@ -241,6 +274,46 @@ export function Chess7Board({
             })}
           </div>
         )}
+        {showHeatmap && heatmapBySquare && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-8 grid-rows-8">
+            {(orientation === "white"
+              ? ["8", "7", "6", "5", "4", "3", "2", "1"]
+              : ["1", "2", "3", "4", "5", "6", "7", "8"]
+            ).map((r) =>
+              (orientation === "white"
+                ? ["a", "b", "c", "d", "e", "f", "g", "h"]
+                : ["h", "g", "f", "e", "d", "c", "b", "a"]
+              ).map((f) => {
+                const sq = `${f}${r}`;
+                const info = heatmapBySquare.get(sq);
+                if (!info) return <div key={sq} />;
+                const bg =
+                  info.netControl > 0
+                    ? "rgba(56, 189, 248, 0.25)"
+                    : info.netControl < 0
+                      ? "rgba(244, 63, 94, 0.25)"
+                      : info.whiteAttackers > 0
+                        ? "rgba(250, 204, 21, 0.22)"
+                        : "transparent";
+                return (
+                  <div
+                    key={sq}
+                    style={{ backgroundColor: bg }}
+                    className={`relative flex items-start justify-start p-0.5 ${
+                      info.isHanging ? "ring-2 ring-inset ring-rose-500" : ""
+                    }`}
+                  >
+                    {(info.whiteAttackers > 0 || info.blackAttackers > 0) && (
+                      <span className="rounded bg-slate-950/75 px-1 text-[8px] font-black text-white">
+                        {info.netControl > 0 ? `+${info.netControl}` : info.netControl === 0 ? "⚔" : info.netControl}
+                      </span>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
         {squareBadge && (() => {
           const sq = squareBadge.square;
           const fileIdx = sq.charCodeAt(0) - 97;
@@ -248,7 +321,17 @@ export function Chess7Board({
           if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) return null;
           const col = orientation === "white" ? fileIdx : 7 - fileIdx;
           const row = orientation === "white" ? 7 - rankIdx : rankIdx;
-          return (
+          const heatmapBySquare = useMemo(() => {
+    if (!showHeatmap) return null;
+    try {
+      const list = computeBoardControlHeatmap(fen);
+      return new Map(list.map((item) => [item.square, item]));
+    } catch {
+      return null;
+    }
+  }, [showHeatmap, fen]);
+
+  return (
             <div
               className="pointer-events-none absolute z-20"
               style={{

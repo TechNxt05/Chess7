@@ -9,6 +9,8 @@ import {
   CloudFog,
   Eye,
   EyeOff,
+  Mic,
+  MicOff,
   RotateCcw,
   Sparkles,
   Volume2,
@@ -17,6 +19,7 @@ import {
 import { Chess7Board } from "@/components/Chess7Board";
 import { CHESS7_BOTS, type Chess7Bot } from "@/lib/bots";
 import { getPersonalityBotMove } from "@/lib/chessAnalysis";
+import { parseSpokenChessMove } from "@/lib/voiceChess";
 import {
   computeFogVisibility,
   DEFAULT_VISION_STATS,
@@ -45,6 +48,8 @@ export default function VisionTrainingPage() {
     CHESS7_BOTS.find((b) => b.elo >= 800 && b.elo <= 1250) ?? CHESS7_BOTS[0]!
   );
   const [botThinking, setBotThinking] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
 
   // Blindfold options
   const [difficulty, setDifficulty] = useState<BlindfoldDifficulty>("FULL_WITH_COORDS");
@@ -258,7 +263,71 @@ export default function VisionTrainingPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 text-xs font-bold">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              const win = window as unknown as {
+                SpeechRecognition?: new () => {
+                  lang: string;
+                  interimResults: boolean;
+                  onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+                  onerror: () => void;
+                  onend: () => void;
+                  start: () => void;
+                };
+                webkitSpeechRecognition?: new () => {
+                  lang: string;
+                  interimResults: boolean;
+                  onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+                  onerror: () => void;
+                  onend: () => void;
+                  start: () => void;
+                };
+              };
+              const SR = typeof window !== "undefined" ? win.SpeechRecognition || win.webkitSpeechRecognition : undefined;
+              if (!SR) {
+                setVoiceStatus("SpeechRecognition not supported in this browser.");
+                return;
+              }
+              const rec = new SR();
+              rec.lang = "en-US";
+              rec.interimResults = false;
+              setVoiceListening(true);
+              setVoiceStatus("Listening for move (e.g. 'Knight f3')...");
+              rec.onresult = (e) => {
+                const text = e.results[0]?.[0]?.transcript ?? "";
+                const mv = parseSpokenChessMove(text, fen);
+                if (mv) {
+                  setVoiceStatus(`Heard "${text}" → ${mv.san}`);
+                  try {
+                    const next = new Chess(fen);
+                    const applied = next.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+                    setFen(next.fen());
+                    setHistorySan((h) => [...h, applied.san]);
+                    setHistoryUci((h) => [...h, `${applied.from}${applied.to}${applied.promotion ?? ""}`]);
+                    setLastMove([applied.from, applied.to]);
+                  } catch {
+                    setVoiceStatus(`Illegal move for "${text}"`);
+                  }
+                } else {
+                  setVoiceStatus(`Could not match "${text}" to a legal move.`);
+                }
+              };
+              rec.onerror = () => {
+                setVoiceListening(false);
+                setVoiceStatus("Voice recognition error.");
+              };
+              rec.onend = () => setVoiceListening(false);
+              rec.start();
+            }}
+            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 ${
+              voiceListening ? "bg-rose-500 text-white" : "bg-cyan-400/20 text-cyan-200"
+            }`}
+          >
+            {voiceListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+            {voiceListening ? "Listening..." : "Speak Move"}
+          </button>
           <span className="rounded-xl bg-white/10 px-3 py-1.5 text-slate-200">
             Blindfold: {stats.blindfoldWins}/{stats.blindfoldGames} W
           </span>
@@ -272,6 +341,11 @@ export default function VisionTrainingPage() {
       </div>
 
       {/* Mode Switcher */}
+      {voiceStatus && (
+        <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-4 py-2 text-xs font-bold text-cyan-200">
+          🎙️ {voiceStatus}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

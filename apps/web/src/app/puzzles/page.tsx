@@ -107,6 +107,8 @@ const THEME_OPTIONS = [
   { id: "endgame", label: "Endgame" },
   { id: "backRankMate", label: "Back-Rank Mate" },
   { id: "smotheredMate", label: "Smothered Mate" },
+  { id: "defensiveMove", label: "Defensive / Save the Draw" },
+  { id: "stalemate", label: "Stalemate Trap" },
 ];
 
 const DIFFICULTY_OPTIONS: Array<{ id: "" | PuzzleDifficulty; label: string }> = [
@@ -933,6 +935,36 @@ export default function PuzzlesPage() {
             {/* Filters & Paginated Library */}
             {tab === "LIBRARY" && (
               <div className="space-y-3 border-t border-white/10 pt-3">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeFilter(themeFilter === "defensiveMove" ? "" : "defensiveMove");
+                      setPage(1);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-black transition ${
+                      themeFilter === "defensiveMove"
+                        ? "bg-emerald-400 text-slate-950"
+                        : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                    }`}
+                  >
+                    🛡️ Save the Draw (Only-Move)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeFilter(themeFilter === "stalemate" ? "" : "stalemate");
+                      setPage(1);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-black transition ${
+                      themeFilter === "stalemate"
+                        ? "bg-cyan-400 text-slate-950"
+                        : "bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25"
+                    }`}
+                  >
+                    ⚖️ Stalemate Trap
+                  </button>
+                </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <select
                     value={themeFilter}

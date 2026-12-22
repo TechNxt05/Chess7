@@ -29,6 +29,7 @@ export interface BughouseMoveEntry {
 export interface BughouseRoomState {
   id: string;
   inviteCode: string;
+  ruleset: "standard" | "kingofthehill";
   status: "WAITING" | "LIVE" | "COMPLETED";
   baseSeconds: number;
   incrementSeconds: number;
@@ -78,6 +79,7 @@ export function getSeatTeam(seat: BughouseSeatKey): "A" | "B" {
 export function createBughouseRoom(opts?: {
   baseSeconds?: number;
   incrementSeconds?: number;
+  ruleset?: "standard" | "kingofthehill";
 }): BughouseRoomState {
   const id = `bh_${crypto.randomUUID().slice(0, 10)}`;
   let inviteCode = genCode();
@@ -88,6 +90,7 @@ export function createBughouseRoom(opts?: {
   const room: BughouseRoomState = {
     id,
     inviteCode,
+    ruleset: opts?.ruleset ?? "standard",
     status: "WAITING",
     baseSeconds,
     incrementSeconds,
@@ -210,6 +213,16 @@ export function playBughouseRoomMove(
     room.decidedOnBoard = boardId;
     room.winnerTeam = getSeatTeam(expectedSeatKey);
     room.resultReason = `Team ${room.winnerTeam} won by checkmate on Board ${boardId}`;
+  } else if (
+    room.ruleset === "kingofthehill" &&
+    move.kind === "normal" &&
+    ["e4", "d4", "e5", "d5"].includes(move.to) &&
+    ["K", "O-O", "O-O-O"].some((p) => applied.san.startsWith(p))
+  ) {
+    room.status = "COMPLETED";
+    room.decidedOnBoard = boardId;
+    room.winnerTeam = getSeatTeam(expectedSeatKey);
+    room.resultReason = `Team ${room.winnerTeam} won by King of the Hill on Board ${boardId}`;
   } else if (applied.sourceBoard.isDraw) {
     room.status = "COMPLETED";
     room.decidedOnBoard = boardId;
@@ -325,6 +338,7 @@ export async function registerBughouseRoutes(app: FastifyInstance, io: Server): 
     const body = (req.body ?? {}) as {
       baseSeconds?: number;
       incrementSeconds?: number;
+      ruleset?: "standard" | "kingofthehill";
       playerId?: string;
       playerName?: string;
       rating?: number;
@@ -334,6 +348,7 @@ export async function registerBughouseRoutes(app: FastifyInstance, io: Server): 
     const room = createBughouseRoom({
       baseSeconds: body.baseSeconds ?? 180,
       incrementSeconds: body.incrementSeconds ?? 0,
+      ruleset: body.ruleset ?? "standard",
     });
     const pid = auth?.userId || body.playerId || `guest_${crypto.randomUUID().slice(0, 8)}`;
     const pname = auth?.username || body.playerName || "Player 7";

@@ -6,6 +6,7 @@ import {
   getAvailableHandBrainPieceTypes,
   getFilteredLegalDestsForPieceType,
   getHighlightedSquaresForPieceType,
+  getInitialFenForVariant,
   type HandBrainPhase,
   type HandBrainPieceType,
   type HandBrainSeatKey,
@@ -32,6 +33,7 @@ export interface HandBrainMoveItem {
 export interface HandBrainRoomState {
   id: string;
   inviteCode: string;
+  variant: "standard" | "chess960";
   status: "WAITING" | "LIVE" | "COMPLETED";
   fen: string;
   pgn: string;
@@ -80,17 +82,20 @@ export function createHandBrainRoom(opts?: {
   baseSeconds?: number;
   incrementSeconds?: number;
   lowTimeAutoHand?: boolean;
+  variant?: "standard" | "chess960";
 }): HandBrainRoomState {
   const id = `hb_${crypto.randomUUID().slice(0, 10)}`;
   let inviteCode = genInviteCode();
   while (codeToRoomId.has(inviteCode)) inviteCode = genInviteCode();
   const baseSeconds = opts?.baseSeconds ?? 300;
   const incrementSeconds = opts?.incrementSeconds ?? 3;
-  const startFen = new Chess().fen();
+  const variant = opts?.variant ?? "standard";
+  const startFen = variant === "chess960" ? getInitialFenForVariant("chess960") : new Chess().fen();
 
   const room: HandBrainRoomState = {
     id,
     inviteCode,
+    variant,
     status: "WAITING",
     fen: startFen,
     pgn: "",
@@ -435,6 +440,7 @@ export async function registerHandBrainRoutes(
       baseSeconds?: number;
       incrementSeconds?: number;
       lowTimeAutoHand?: boolean;
+      variant?: "standard" | "chess960";
       playerId?: string;
       playerName?: string;
       rating?: number;
@@ -445,6 +451,7 @@ export async function registerHandBrainRoutes(
       baseSeconds: body.baseSeconds ?? 300,
       incrementSeconds: body.incrementSeconds ?? 3,
       lowTimeAutoHand: body.lowTimeAutoHand ?? true,
+      variant: body.variant ?? "standard",
     });
 
     const pid = auth?.userId || body.playerId || `guest_${crypto.randomUUID().slice(0, 8)}`;

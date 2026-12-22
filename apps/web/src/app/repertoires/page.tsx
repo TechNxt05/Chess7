@@ -83,6 +83,60 @@ export default function RepertoiresPage() {
   const [importPgn, setImportPgn] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [deviations, setDeviations] = useState<
+    Array<{ gameId: string; opponent: string; ply: number; expected: string; played: string }>
+  >([]);
+  const [checkingDeviations, setCheckingDeviations] = useState(false);
+
+  const checkRepertoireDeviations = async () => {
+    if (!activeRep) return;
+    setCheckingDeviations(true);
+    try {
+      const c = new Chess();
+      c.loadPgn(activeRep.pgn);
+      const repMoves = c.history();
+      const res = await apiFetch<{
+        games: Array<{ id: string; pgn: string; whiteName: string; blackName: string }>;
+      }>("/api/dna/games");
+      const found: Array<{
+        gameId: string;
+        opponent: string;
+        ply: number;
+        expected: string;
+        played: string;
+      }> = [];
+      for (const g of res.games ?? []) {
+        try {
+          const gc = new Chess();
+          gc.loadPgn(g.pgn);
+          const gMoves = gc.history();
+          const maxCheck = Math.min(repMoves.length, gMoves.length, 10);
+          for (let i = 0; i < maxCheck; i++) {
+            const isRepSideMove = (i % 2 === 0 && activeRep.side === "w") || (i % 2 === 1 && activeRep.side === "b");
+            if (gMoves[i] !== repMoves[i]) {
+              if (isRepSideMove) {
+                found.push({
+                  gameId: g.id,
+                  opponent: activeRep.side === "w" ? g.blackName : g.whiteName,
+                  ply: i + 1,
+                  expected: repMoves[i],
+                  played: gMoves[i],
+                });
+              }
+              break;
+            }
+          }
+        } catch {
+          // ignore malformed PGN
+        }
+      }
+      setDeviations(found.slice(0, 6));
+    } catch {
+      setDeviations([]);
+    } finally {
+      setCheckingDeviations(false);
+    }
+  };
 
   const loadRepertoires = useCallback(async () => {
     if (!user) return;
@@ -572,6 +626,99 @@ export default function RepertoiresPage() {
                     {quizFeedback.message}
                   </div>
                 )}
+
+                {/* Opening Sunburst & Deviation Detector */}
+                <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black uppercase text-amber-300">
+                      Opening Sunburst &amp; Deviations
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void checkRepertoireDeviations()}
+                      disabled={checkingDeviations}
+                      className="rounded-lg bg-cyan-400/20 px-2.5 py-1 text-[10px] font-black text-cyan-200 hover:bg-cyan-400/30 disabled:opacity-50"
+                    >
+                      {checkingDeviations ? "Scanning..." : "Scan My Games"}
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const c = new Chess();
+                    try {
+                      c.loadPgn(activeRep.pgn);
+                    } catch {
+                      // ignore
+                    }
+                    const moves = c.history().slice(0, 6);
+                    if (moves.length === 0) return null;
+                    const colors = ["#fbbf24", "#22d3ee", "#34d399", "#a78bfa", "#fb7185", "#60a5fa"];
+                    return (
+                      <div className="flex items-center gap-3">
+                        <svg viewBox="0 0 120 120" className="h-24 w-24 shrink-0">
+                          {moves.map((m, idx) => {
+                            const r = 16 + idx * 8;
+                            return (
+                              <g key={`${idx}-${m}`}>
+                                <circle
+                                  cx="60"
+                                  cy="60"
+                                  r={r}
+                                  fill="none"
+                                  stroke={colors[idx % colors.length]}
+                                  strokeOpacity={0.75}
+                                  strokeWidth="6"
+                                  strokeDasharray={`${Math.max(12, 2 * Math.PI * r * 0.72)} ${2 * Math.PI * r}`}
+                                  transform={`rotate(${idx * 35 - 90} 60 60)`}
+                                />
+                              </g>
+                            );
+                          })}
+                          <text
+                            x="60"
+                            y="63"
+                            textAnchor="middle"
+                            className="fill-white text-[10px] font-black"
+                          >
+                            {activeRep.side === "w" ? "♔" : "♚"}
+                          </text>
+                        </svg>
+                        <div className="min-w-0 space-y-1 text-[11px]">
+                          <div className="font-bold text-slate-300">Main Line Plies (1–6):</div>
+                          <div className="flex flex-wrap gap-1">
+                            {moves.map((m, idx) => (
+                              <span
+                                key={`${idx}-${m}`}
+                                className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white"
+                              >
+                                {Math.floor(idx / 2) + 1}
+                                {idx % 2 === 0 ? "." : "..."}
+                                {m}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {deviations.length > 0 && (
+                    <div className="space-y-1 border-t border-white/10 pt-2">
+                      <div className="text-[10px] font-black uppercase text-rose-300">
+                        Deviations Found in Your Games:
+                      </div>
+                      {deviations.map((d) => (
+                        <div
+                          key={`${d.gameId}-${d.ply}`}
+                          className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200"
+                        >
+                          vs {d.opponent} (ply {d.ply}): played <strong>{d.played}</strong> instead of{" "}
+                          <strong className="text-emerald-300">{d.expected}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           ) : (
