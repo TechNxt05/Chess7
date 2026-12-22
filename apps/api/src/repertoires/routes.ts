@@ -4,6 +4,7 @@ import { db } from "../db/index.js";
 import { repertoireCards, repertoires } from "../db/schema.js";
 import { getAuthUser } from "../lib/auth.js";
 import { computeRepertoireStats, computeSm2Next } from "./sm2.js";
+import { computeFsrsNext } from "./fsrs.js";
 
 export interface RepertoireTreeNode {
   id: string;
@@ -258,10 +259,15 @@ export async function registerRepertoireRoutes(app: FastifyInstance): Promise<vo
     if (!db) return reply.code(503).send({ error: "Database unavailable" });
 
     const { cardId } = req.params as { cardId: string };
-    const body = (req.body ?? {}) as { recalled?: boolean; quality?: number };
+    const body = (req.body ?? {}) as {
+      recalled?: boolean;
+      quality?: number;
+      scheduler?: "FSRS" | "SM2";
+    };
     const recalled = Boolean(body.recalled);
     const quality =
       typeof body.quality === "number" ? body.quality : recalled ? 4 : 1;
+    const scheduler = body.scheduler === "SM2" ? "SM2" : "FSRS";
 
     const [card] = await db
       .select()
@@ -269,15 +275,16 @@ export async function registerRepertoireRoutes(app: FastifyInstance): Promise<vo
       .where(and(eq(repertoireCards.id, cardId), eq(repertoireCards.userId, auth.userId)));
     if (!card) return reply.code(404).send({ error: "Card not found" });
 
-    const next = computeSm2Next(
-      {
-        repetitions: card.repetitions,
-        intervalDays: card.intervalDays,
-        easeFactor: card.easeFactor,
-        lapses: card.lapses,
-      },
-      quality
-    );
+    const prevState = {
+      repetitions: card.repetitions,
+      intervalDays: card.intervalDays,
+      easeFactor: card.easeFactor,
+      lapses: card.lapses,
+    };
+    const next =
+      scheduler === "SM2"
+        ? computeSm2Next(prevState, quality)
+        : computeFsrsNext(prevState, quality, true);
 
     await db
       .update(repertoireCards)
@@ -295,6 +302,7 @@ export async function registerRepertoireRoutes(app: FastifyInstance): Promise<vo
     return {
       cardId,
       recalled,
+      scheduler,
       repetitions: next.repetitions,
       intervalDays: next.intervalDays,
       easeFactor: next.easeFactor,

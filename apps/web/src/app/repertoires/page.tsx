@@ -25,6 +25,17 @@ import {
   createMoveTreeFromMoves,
   exportMoveTreeToPgn,
 } from "@/lib/moveTree";
+import {
+  fetchChessComPublicGames,
+  fetchLichessPublicGames,
+} from "@/lib/opponentPrep";
+import {
+  STARTER_OPENING_COURSES,
+  loadPositionBookmarks,
+  removePositionBookmark,
+  type PositionBookmark,
+  type StarterCourse,
+} from "@/lib/starterCourses";
 import { playChessSound } from "@/lib/sound";
 
 interface RepertoireStats {
@@ -83,10 +94,87 @@ export default function RepertoiresPage() {
   const [importPgn, setImportPgn] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [scheduler, setScheduler] = useState<"FSRS" | "SM2">("FSRS");
+  const [viewMode, setViewMode] = useState<"DRILL" | "READ">("DRILL");
+  const [readPly, setReadPly] = useState(0);
+  const [showCourses, setShowCourses] = useState(false);
+  const [forkingId, setForkingId] = useState<string | null>(null);
+  const [bookmarks, setBookmarks] = useState<PositionBookmark[]>([]);
+  const [deviationSource, setDeviationSource] = useState<"CHESS7" | "LICHESS" | "CHESSCOM">("CHESS7");
+  const [extUsername, setExtUsername] = useState("");
+  const [deviationDrill, setDeviationDrill] = useState<{
+    fen: string;
+    expectedSan: string;
+    expectedUci: string;
+    opponent: string;
+    ply: number;
+  } | null>(null);
   const [deviations, setDeviations] = useState<
-    Array<{ gameId: string; opponent: string; ply: number; expected: string; played: string }>
+    Array<{
+      gameId: string;
+      opponent: string;
+      ply: number;
+      expected: string;
+      played: string;
+      fenBefore: string;
+      expectedUci: string;
+    }>
   >([]);
   const [checkingDeviations, setCheckingDeviations] = useState(false);
+
+  useEffect(() => {
+    setBookmarks(loadPositionBookmarks());
+  }, []);
+
+  const handleForkStarterCourse = async (course: StarterCourse) => {
+    setForkingId(course.id);
+    try {
+      const c = new Chess();
+      c.loadPgn(course.pgn);
+      const hist = c.history({ verbose: true });
+      const replay = new Chess();
+      const builtMoves: Array<{
+        from: string;
+        to: string;
+        promotion?: "q" | "r" | "b" | "n";
+        san: string;
+        fenAfter: string;
+      }> = [];
+      for (const mv of hist) {
+        const played = replay.move({
+          from: mv.from,
+          to: mv.to,
+          promotion: mv.promotion as "q" | "r" | "b" | "n" | undefined,
+        });
+        if (played) {
+          builtMoves.push({
+            from: played.from,
+            to: played.to,
+            promotion: played.promotion as "q" | "r" | "b" | "n" | undefined,
+            san: played.san,
+            fenAfter: replay.fen(),
+          });
+        }
+      }
+      const tree = createMoveTreeFromMoves(INITIAL_STANDARD_FEN, builtMoves);
+      const res = await apiFetch<{ repertoire: { id: string } }>("/api/repertoires", {
+        method: "POST",
+        body: JSON.stringify({
+          name: course.name,
+          side: course.side,
+          tree,
+          pgn: course.pgn,
+        }),
+      });
+      setShowCourses(false);
+      await loadRepertoires();
+      setSelectedId(res.repertoire.id);
+    } catch {
+      // ignore
+    } finally {
+      setForkingId(null);
+    }
+  };
 
   const checkRepertoireDeviations = async () => {
     if (!activeRep) return;
@@ -94,43 +182,75 @@ export default function RepertoiresPage() {
     try {
       const c = new Chess();
       c.loadPgn(activeRep.pgn);
-      const repMoves = c.history();
-      const res = await apiFetch<{
-        games: Array<{ id: string; pgn: string; whiteName: string; blackName: string }>;
-      }>("/api/dna/games");
+      const repVerbose = c.history({ verbose: true });
+      const repMoves = repVerbose.map((m) => m.san);
+
+      let gameSequences: Array<{ id: string; opponent: string; moves: string[] }> = [];
+      if (deviationSource === "CHESS7") {
+        const res = await apiFetch<{
+          games: Array<{ id: string; pgn: string; whiteName: string; blackName: string }>;
+        }>("/api/dna/games");
+        for (const g of res.games ?? []) {
+          try {
+            const gc = new Chess();
+            gc.loadPgn(g.pgn);
+            gameSequences.push({
+              id: g.id,
+              opponent: activeRep.side === "w" ? g.blackName : g.whiteName,
+              moves: gc.history(),
+            });
+          } catch {
+            // ignore
+          }
+        }
+      } else if (extUsername.trim()) {
+        const extGames =
+          deviationSource === "LICHESS"
+            ? await fetchLichessPublicGames(extUsername.trim(), 20)
+            : await fetchChessComPublicGames(extUsername.trim(), 20);
+        gameSequences = extGames
+          .filter((g) => g.userColor === activeRep.side)
+          .map((g) => ({
+            id: g.id,
+            opponent: (activeRep.side === "w" ? g.blackName : g.whiteName) ?? "Opponent",
+            moves: (g.moves ?? []).map((m) => m.san),
+          }));
+      }
+
       const found: Array<{
         gameId: string;
         opponent: string;
         ply: number;
         expected: string;
         played: string;
+        fenBefore: string;
+        expectedUci: string;
       }> = [];
-      for (const g of res.games ?? []) {
-        try {
-          const gc = new Chess();
-          gc.loadPgn(g.pgn);
-          const gMoves = gc.history();
-          const maxCheck = Math.min(repMoves.length, gMoves.length, 10);
-          for (let i = 0; i < maxCheck; i++) {
-            const isRepSideMove = (i % 2 === 0 && activeRep.side === "w") || (i % 2 === 1 && activeRep.side === "b");
-            if (gMoves[i] !== repMoves[i]) {
-              if (isRepSideMove) {
-                found.push({
-                  gameId: g.id,
-                  opponent: activeRep.side === "w" ? g.blackName : g.whiteName,
-                  ply: i + 1,
-                  expected: repMoves[i],
-                  played: gMoves[i],
-                });
-              }
-              break;
+
+      for (const g of gameSequences) {
+        const maxCheck = Math.min(repMoves.length, g.moves.length, 14);
+        const replay = new Chess();
+        for (let i = 0; i < maxCheck; i++) {
+          const isRepSideMove =
+            (i % 2 === 0 && activeRep.side === "w") || (i % 2 === 1 && activeRep.side === "b");
+          if (g.moves[i] !== repMoves[i]) {
+            if (isRepSideMove && repVerbose[i]) {
+              found.push({
+                gameId: g.id,
+                opponent: g.opponent,
+                ply: i + 1,
+                expected: repMoves[i]!,
+                played: g.moves[i]!,
+                fenBefore: replay.fen(),
+                expectedUci: `${repVerbose[i]!.from}${repVerbose[i]!.to}${repVerbose[i]!.promotion ?? ""}`,
+              });
             }
+            break;
           }
-        } catch {
-          // ignore malformed PGN
+          replay.move(repVerbose[i]!);
         }
       }
-      setDeviations(found.slice(0, 6));
+      setDeviations(found.slice(0, 8));
     } catch {
       setDeviations([]);
     } finally {
@@ -277,7 +397,7 @@ export default function RepertoiresPage() {
           `/api/repertoires/cards/${encodeURIComponent(curCard.id)}/review`,
           {
             method: "POST",
-            body: JSON.stringify({ recalled: true, quality: 4 }),
+            body: JSON.stringify({ recalled: true, quality: 4, scheduler }),
           }
         );
         setQuizFeedback({
@@ -318,7 +438,7 @@ export default function RepertoiresPage() {
       try {
         await apiFetch(`/api/repertoires/cards/${encodeURIComponent(curCard.id)}/review`, {
           method: "POST",
-          body: JSON.stringify({ recalled: false, quality: 1 }),
+          body: JSON.stringify({ recalled: false, quality: 1, scheduler }),
         });
       } catch {
         // ignore
@@ -362,6 +482,21 @@ export default function RepertoiresPage() {
           </span>
           <button
             type="button"
+            onClick={() => setScheduler((s) => (s === "FSRS" ? "SM2" : "FSRS"))}
+            title="Switch spaced-repetition algorithm"
+            className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-200 hover:bg-emerald-500/25"
+          >
+            Scheduler: {scheduler}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCourses((s) => !s)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+          >
+            <BookOpen className="h-3.5 w-3.5" /> Starter Courses
+          </button>
+          <button
+            type="button"
             onClick={() => setShowImport((s) => !s)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-cyan-300"
           >
@@ -375,6 +510,50 @@ export default function RepertoiresPage() {
           </Link>
         </div>
       </div>
+
+      {showCourses && (
+        <div className="space-y-3 rounded-3xl border border-amber-400/25 bg-slate-900/80 p-5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-extrabold uppercase text-amber-300">
+              Curated Starter Courses (1-Click Fork)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowCourses(false)}
+              className="rounded-lg bg-white/10 px-2.5 py-1 font-bold text-slate-300"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {STARTER_OPENING_COURSES.map((course) => (
+              <div
+                key={course.id}
+                className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-slate-950/70 p-3.5"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                      {course.eco} • {course.side === "w" ? "♔ White" : "♚ Black"}
+                    </span>
+                    <span className="text-[10px] text-slate-400">{course.level}</span>
+                  </div>
+                  <div className="text-sm font-black text-white">{course.name}</div>
+                  <p className="text-[11px] text-slate-400">{course.summary}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={forkingId === course.id}
+                  onClick={() => void handleForkStarterCourse(course)}
+                  className="w-full rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                >
+                  {forkingId === course.id ? "Forking..." : "Fork to My Repertoires →"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {showImport && (
         <div className="space-y-3 rounded-3xl bg-slate-900/70 p-5 text-xs">
@@ -495,14 +674,151 @@ export default function RepertoiresPage() {
               </div>
             )}
           </div>
+
+          {/* Tabiya Position Bookmarks */}
+          {bookmarks.length > 0 && (
+            <div className="rounded-3xl bg-slate-900/70 p-4 space-y-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+                Position Bookmarks ({bookmarks.length})
+              </h2>
+              <div className="space-y-1.5">
+                {bookmarks.map((b) => (
+                  <div
+                    key={b.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2 text-[11px]"
+                  >
+                    <Link
+                      href={`/analysis?fen=${encodeURIComponent(b.fen)}`}
+                      className="min-w-0 flex-1 truncate font-bold text-white hover:text-amber-300"
+                    >
+                      {b.label}
+                    </Link>
+                    <Link
+                      href={`/play?mode=bot&fen=${encodeURIComponent(b.fen)}`}
+                      className="rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-400/25"
+                    >
+                      vs Bot
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setBookmarks(removePositionBookmark(b.id))}
+                      className="text-slate-400 hover:text-rose-300"
+                      title="Remove bookmark"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Active Move-Recall Quiz Board */}
+        {/* Active Move-Recall Quiz / Read / Deviation Drill Board */}
         <div className="min-w-0 lg:col-span-8">
           {activeRep ? (
             <div className="grid gap-6 rounded-3xl bg-slate-900/70 p-5 md:grid-cols-12">
               <div className="min-w-0 md:col-span-7">
-                {curCard ? (
+                {deviationDrill ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                      <span>
+                        Deviation Drill vs <strong>{deviationDrill.opponent}</strong> (ply {deviationDrill.ply})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeviationDrill(null);
+                          setBadge(null);
+                        }}
+                        className="rounded bg-white/10 px-2 py-0.5 font-bold text-white"
+                      >
+                        Exit Drill
+                      </button>
+                    </div>
+                    <Chess7Board
+                      key={`dev-${deviationDrill.fen}`}
+                      fen={deviationDrill.fen}
+                      orientation={activeRep.side === "w" ? "white" : "black"}
+                      turnColor={activeRep.side === "w" ? "white" : "black"}
+                      movableColor={activeRep.side === "w" ? "white" : "black"}
+                      dests={getLegalDestsMap("standard", deviationDrill.fen)}
+                      squareBadge={badge}
+                      onMove={(f, t, p) => {
+                        const played = `${f}${t}${p ?? ""}`;
+                        const ok =
+                          played === deviationDrill.expectedUci ||
+                          `${f}${t}` === deviationDrill.expectedUci.slice(0, 4);
+                        setBadge({
+                          square: t,
+                          symbol: ok ? "★" : "×",
+                          label: ok ? "Fixed!" : `Play ${deviationDrill.expectedSan}`,
+                          bgClass: ok ? "bg-[#81b64c] text-white" : "bg-[#ca3431] text-white",
+                        });
+                        setQuizFeedback({
+                          correct: ok,
+                          message: ok
+                            ? `Nice! ${deviationDrill.expectedSan} fixes the deviation.`
+                            : `Try ${deviationDrill.expectedSan} here to stay in your repertoire.`,
+                        });
+                      }}
+                    />
+                  </div>
+                ) : viewMode === "READ" ? (() => {
+                  const rc = new Chess();
+                  try {
+                    rc.loadPgn(activeRep.pgn);
+                  } catch {
+                    // ignore
+                  }
+                  const allMoves = rc.history({ verbose: true });
+                  const stepChess = new Chess();
+                  let lastM: [string, string] | null = null;
+                  for (let i = 0; i < Math.min(readPly, allMoves.length); i++) {
+                    const mv = stepChess.move(allMoves[i]!);
+                    lastM = [mv.from, mv.to];
+                  }
+                  const matchedCourse = STARTER_OPENING_COURSES.find(
+                    (sc) => sc.name.toLowerCase() === activeRep.name.toLowerCase()
+                  );
+                  const note =
+                    matchedCourse?.notesByPly[readPly] ??
+                    (readPly === 0
+                      ? "Step forward to read move-by-move ideas in your repertoire."
+                      : `Move ${Math.ceil(readPly / 2)}${readPly % 2 === 1 ? "." : "..."} ${allMoves[readPly - 1]?.san ?? ""}`);
+                  return (
+                    <div className="space-y-3">
+                      <Chess7Board
+                        fen={stepChess.fen()}
+                        orientation={activeRep.side === "w" ? "white" : "black"}
+                        movableColor="none"
+                        lastMove={lastM}
+                      />
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-950/70 p-3 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setReadPly((p) => Math.max(0, p - 1))}
+                          className="rounded-lg bg-white/10 px-3 py-1 font-bold text-white"
+                        >
+                          ← Prev
+                        </button>
+                        <span className="font-mono text-amber-300">
+                          Ply {readPly} / {allMoves.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReadPly((p) => Math.min(allMoves.length, p + 1))}
+                          className="rounded-lg bg-white/10 px-3 py-1 font-bold text-white"
+                        >
+                          Next →
+                        </button>
+                      </div>
+                      <div className="rounded-xl border border-cyan-400/25 bg-cyan-500/10 p-3 text-xs text-cyan-100">
+                        {note}
+                      </div>
+                    </div>
+                  );
+                })() : curCard ? (
                   <Chess7Board
                     key={curCard.id}
                     fen={curCard.fenBefore}
@@ -569,6 +885,20 @@ export default function RepertoiresPage() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    onClick={() => {
+                      setDeviationDrill(null);
+                      setReadPly(0);
+                      setViewMode((m) => (m === "DRILL" ? "READ" : "DRILL"));
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 font-bold ${
+                      viewMode === "READ" ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-200"
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    {viewMode === "READ" ? "Read Mode (Notes)" : "Drill Mode"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setPracticeAll((v) => !v)}
                     className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 font-bold ${
                       practiceAll ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-slate-200"
@@ -629,7 +959,7 @@ export default function RepertoiresPage() {
 
                 {/* Opening Sunburst & Deviation Detector */}
                 <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black uppercase text-amber-300">
                       Opening Sunburst &amp; Deviations
                     </span>
@@ -639,8 +969,39 @@ export default function RepertoiresPage() {
                       disabled={checkingDeviations}
                       className="rounded-lg bg-cyan-400/20 px-2.5 py-1 text-[10px] font-black text-cyan-200 hover:bg-cyan-400/30 disabled:opacity-50"
                     >
-                      {checkingDeviations ? "Scanning..." : "Scan My Games"}
+                      {checkingDeviations ? "Scanning..." : "Scan Games"}
                     </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: "CHESS7", label: "Chess7" },
+                        { id: "LICHESS", label: "Lichess" },
+                        { id: "CHESSCOM", label: "Chess.com" },
+                      ] as const
+                    ).map((src) => (
+                      <button
+                        key={src.id}
+                        type="button"
+                        onClick={() => setDeviationSource(src.id)}
+                        className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                          deviationSource === src.id
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-white/10 text-slate-300"
+                        }`}
+                      >
+                        {src.label}
+                      </button>
+                    ))}
+                    {deviationSource !== "CHESS7" && (
+                      <input
+                        value={extUsername}
+                        onChange={(e) => setExtUsername(e.target.value)}
+                        placeholder={`${deviationSource === "LICHESS" ? "Lichess" : "Chess.com"} username`}
+                        className="min-w-0 flex-1 rounded-lg bg-slate-900 px-2 py-1 text-[11px] text-white outline-none"
+                      />
+                    )}
                   </div>
 
                   {(() => {
@@ -710,10 +1071,29 @@ export default function RepertoiresPage() {
                       {deviations.map((d) => (
                         <div
                           key={`${d.gameId}-${d.ply}`}
-                          className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200"
+                          className="flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200"
                         >
-                          vs {d.opponent} (ply {d.ply}): played <strong>{d.played}</strong> instead of{" "}
-                          <strong className="text-emerald-300">{d.expected}</strong>
+                          <span className="min-w-0 truncate">
+                            vs {d.opponent} (ply {d.ply}): played <strong>{d.played}</strong> →{" "}
+                            <strong className="text-emerald-300">{d.expected}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBadge(null);
+                              setQuizFeedback(null);
+                              setDeviationDrill({
+                                fen: d.fenBefore,
+                                expectedSan: d.expected,
+                                expectedUci: d.expectedUci,
+                                opponent: d.opponent,
+                                ply: d.ply,
+                              });
+                            }}
+                            className="shrink-0 rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 hover:bg-amber-300"
+                          >
+                            Practice
+                          </button>
                         </div>
                       ))}
                     </div>

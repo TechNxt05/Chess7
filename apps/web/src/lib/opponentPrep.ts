@@ -148,6 +148,81 @@ export async function fetchLichessPublicGames(
   return games;
 }
 
+export async function fetchChessComPublicGames(
+  username: string,
+  maxGames = 20
+): Promise<DnaGameInput[]> {
+  const clean = username.trim().toLowerCase();
+  if (!clean) return [];
+
+  const archRes = await fetch(
+    `https://api.chess.com/pub/player/${encodeURIComponent(clean)}/games/archives`
+  );
+  if (!archRes.ok) {
+    throw new Error(`Chess.com API returned ${archRes.status} for user "${clean}"`);
+  }
+  const archData = (await archRes.json()) as { archives?: string[] };
+  const archives = archData.archives ?? [];
+  if (archives.length === 0) return [];
+
+  const latestUrl = archives[archives.length - 1]!;
+  const gamesRes = await fetch(latestUrl);
+  if (!gamesRes.ok) {
+    throw new Error(`Chess.com archive returned ${gamesRes.status}`);
+  }
+  const gamesData = (await gamesRes.json()) as {
+    games?: Array<{
+      url?: string;
+      pgn?: string;
+      white?: { username?: string; result?: string };
+      black?: { username?: string; result?: string };
+    }>;
+  };
+
+  const rawGames = (gamesData.games ?? []).slice(-Math.min(40, Math.max(5, maxGames))).reverse();
+  const parsed: DnaGameInput[] = [];
+
+  for (let i = 0; i < rawGames.length; i++) {
+    const g = rawGames[i]!;
+    if (!g.pgn) continue;
+    try {
+      const c = new Chess();
+      c.loadPgn(g.pgn);
+      const hist = c.history({ verbose: true });
+      if (hist.length === 0) continue;
+
+      const whiteName = g.white?.username ?? "White";
+      const blackName = g.black?.username ?? "Black";
+      const userColor: "w" | "b" = blackName.toLowerCase() === clean ? "b" : "w";
+      const result =
+        g.white?.result === "win"
+          ? "1-0"
+          : g.black?.result === "win"
+            ? "0-1"
+            : "1/2-1/2";
+
+      parsed.push({
+        id: g.url ?? `chesscom-${i}`,
+        userColor,
+        whiteName,
+        blackName,
+        result,
+        openingName: "Chess.com Game",
+        moves: hist.map((m, p) => ({
+          ply: p + 1,
+          color: m.color,
+          san: m.san,
+          uci: `${m.from}${m.to}${m.promotion ?? ""}`,
+        })),
+      });
+    } catch {
+      // skip malformed PGN
+    }
+  }
+
+  return parsed;
+}
+
 export function buildOpeningIntelligenceReport(
   targetName: string,
   games: DnaGameInput[]

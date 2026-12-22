@@ -31,6 +31,12 @@ import { KeyMomentsCoach } from "@/components/KeyMomentsCoach";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
 import {
+  loadPositionBookmarks,
+  removePositionBookmark,
+  savePositionBookmark,
+  type PositionBookmark,
+} from "@/lib/starterCourses";
+import {
   CLASSIFICATION_META,
   formatEvalLabel,
   useChessAnalysis,
@@ -95,6 +101,24 @@ function AnalysisContent() {
   const [quantumStep, setQuantumStep] = useState(1);
   const [importLoading, setImportLoading] = useState(false);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [bookmarks, setBookmarks] = useState<PositionBookmark[]>([]);
+  const [bookmarkSavedMsg, setBookmarkSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBookmarks(loadPositionBookmarks());
+    const fenParam = params.get("fen");
+    if (fenParam) {
+      try {
+        const c = new Chess(fenParam);
+        const tree = createMoveTreeFromMoves(c.fen(), []);
+        setMoveTree(tree);
+        setCurrentNodeId(tree.rootId);
+      } catch {
+        // ignore invalid fen
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSaveRepertoire = async () => {
     setRepStatus(null);
@@ -501,6 +525,19 @@ function AnalysisContent() {
             >
               Play From Here vs Bot →
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                const label = opening?.name || `Position (${currentNode.san || "Start"})`;
+                setBookmarks(savePositionBookmark(label, displayFen));
+                setBookmarkSavedMsg("Bookmarked!");
+                setTimeout(() => setBookmarkSavedMsg(null), 1800);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-amber-400/20 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-400/30"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5" />
+              {bookmarkSavedMsg ?? "Bookmark"}
+            </button>
             {bestUci && bestUci.length >= 4 && (
               <button
                 type="button"
@@ -517,6 +554,38 @@ function AnalysisContent() {
               </button>
             )}
           </div>
+
+          {bookmarks.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-[11px]">
+              <span className="font-black uppercase text-amber-300">Tabiya Bookmarks:</span>
+              {bookmarks.slice(0, 6).map((b) => (
+                <span
+                  key={b.id}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5 text-slate-200"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tree = createMoveTreeFromMoves(b.fen, []);
+                      setMoveTree(tree);
+                      setCurrentNodeId(tree.rootId);
+                    }}
+                    className="font-bold hover:text-amber-300"
+                  >
+                    {b.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBookmarks(removePositionBookmark(b.id))}
+                    className="text-slate-400 hover:text-rose-300"
+                    title="Remove bookmark"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="min-w-0 space-y-4 lg:col-span-6">
