@@ -3,11 +3,17 @@
 import React, { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { getLegalDestsMap, getVariantLiveCoachTip, type Chess7GameState } from "@chess7/chess-engine";
+import {
+  detectChessOpening,
+  getLegalDestsMap,
+  getVariantLiveCoachTip,
+  type Chess7GameState,
+} from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Share2, Undo2, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
+import { ChessComMoveTable } from "@/components/ChessComMoveTable";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
 import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
@@ -44,6 +50,8 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [viewPly, setViewPly] = useState<number | null>(null);
+  const [panelTab, setPanelTab] = useState<"MOVES" | "CHAT" | "INFO">("MOVES");
 
   // Live Analysis state
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
@@ -245,7 +253,19 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     : baseOrientation;
 
   const isSpectator = role === "spectator";
-  const dests = isSpectator ? new Map() : getLegalDestsMap(game.variant, game.fen);
+  const totalPlies = game.moves.length;
+  const activePly = viewPly !== null ? Math.min(viewPly, totalPlies) : totalPlies;
+  const isViewingHistory = activePly < totalPlies;
+  const displayFen =
+    activePly === 0
+      ? game.initialFen
+      : (game.moves[activePly - 1]?.fenAfter ?? game.fen);
+  const displayLastMove: [string, string] | null =
+    activePly > 0 && game.moves[activePly - 1]
+      ? [game.moves[activePly - 1]!.from, game.moves[activePly - 1]!.to]
+      : null;
+  const liveOpening = detectChessOpening(game.moves);
+  const dests = isSpectator || isViewingHistory ? new Map() : getLegalDestsMap(game.variant, game.fen);
   const socket = getChess7Socket();
   const oppInviteUrl =
     typeof window !== "undefined"
@@ -347,27 +367,24 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             {analysisUnlocked && <AdvantageBar evalPos={curEval} orientation={orientation} />}
             <div className="flex-1">
               <Chess7Board
-                fen={game.fen}
+                fen={displayFen}
                 orientation={orientation}
                 turnColor={game.turn === "w" ? "white" : "black"}
                 movableColor={
-                  isSpectator || game.status !== "LIVE"
+                  isSpectator || isViewingHistory || game.status !== "LIVE"
                     ? "none"
                     : role === "w"
                       ? "white"
                       : "black"
                 }
-                premovable={!isSpectator}
+                premovable={!isSpectator && !isViewingHistory}
                 dests={dests}
                 arrows={bestArrows}
-                lastMove={
-                  game.moves.length > 0
-                    ? [game.moves[game.moves.length - 1].from, game.moves[game.moves.length - 1].to]
-                    : null
-                }
-                checkColor={game.inCheck ? (game.turn === "w" ? "white" : "black") : false}
+                lastMove={displayLastMove}
+                checkColor={!isViewingHistory && game.inCheck ? (game.turn === "w" ? "white" : "black") : false}
                 onMove={(from, to, promotion) => {
-                  if (isSpectator) return;
+                  if (isSpectator || isViewingHistory) return;
+                  setViewPly(null);
                   socket.emit("game:move", { gameId: id, from, to, promotion });
                 }}
               />
@@ -540,52 +557,112 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             </div>
           )}
 
-          <div className="max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/60 p-3 text-xs">
-            <div className="flex flex-wrap gap-1.5">
-              {game.moves.map((m) => (
-                <span key={m.ply} className="rounded bg-white/10 px-2 py-0.5 font-bold">
-                  {m.color === "w" ? `${m.moveNumber}. ` : ""}
-                  {m.san}
-                </span>
-              ))}
-            </div>
+          {/* Chess.com-style Moves / Chat / Info Tabbed Panel */}
+          <div className="grid grid-cols-3 rounded-xl border border-white/10 bg-slate-950/70 p-1 text-xs font-extrabold">
+            {(
+              [
+                { id: "MOVES", label: `Moves (${game.moves.length})` },
+                { id: "CHAT", label: `Chat (${chat.length})` },
+                { id: "INFO", label: "Info" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setPanelTab(t.id)}
+                className={`rounded-lg py-1.5 transition ${
+                  panelTab === t.id
+                    ? "bg-white/15 text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
-          <div className="space-y-2 border-t border-white/10 pt-3">
-            <div className="max-h-32 space-y-1 overflow-y-auto text-xs">
-              {chat.map((c) => (
-                <div key={c.id}>
-                  <span className="font-bold text-amber-300">{c.sender}: </span>
-                  <span className="text-slate-200">{c.text}</span>
-                </div>
-              ))}
+          {panelTab === "MOVES" && (
+            <ChessComMoveTable
+              moves={game.moves}
+              activePly={activePly}
+              onSelectPly={(p) => setViewPly(p >= game.moves.length ? null : p)}
+              openingName={liveOpening?.name ?? null}
+              isLiveGame={game.status === "LIVE"}
+            />
+          )}
+
+          {panelTab === "CHAT" && (
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3">
+              <div className="max-h-44 space-y-1.5 overflow-y-auto text-xs">
+                {chat.length === 0 ? (
+                  <p className="py-4 text-center text-slate-500">No messages yet.</p>
+                ) : (
+                  chat.map((c) => (
+                    <div key={c.id}>
+                      <span className="font-bold text-amber-300">{c.sender}: </span>
+                      <span className="text-slate-200">{c.text}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!chatInput.trim()) return;
+                  socket.emit("game:chat", {
+                    gameId: id,
+                    sender:
+                      user?.username ||
+                      (isSpectator ? "Spectator" : role === "w" ? game.whiteName : game.blackName),
+                    text: chatInput,
+                  });
+                  setChatInput("");
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder={isSpectator ? "Spectator chat..." : "Chat with opponent..."}
+                  className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none"
+                />
+                <button type="submit" className="rounded-xl bg-amber-400 px-3 py-1.5 text-slate-950">
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!chatInput.trim()) return;
-                socket.emit("game:chat", {
-                  gameId: id,
-                  sender:
-                    user?.username ||
-                    (isSpectator ? "Spectator" : role === "w" ? game.whiteName : game.blackName),
-                  text: chatInput,
-                });
-                setChatInput("");
-              }}
-              className="flex gap-2"
-            >
-              <input
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={isSpectator ? "Spectator chat..." : "Chat with opponent..."}
-                className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none"
-              />
-              <button type="submit" className="rounded-xl bg-amber-400 px-3 py-1.5 text-slate-950">
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </div>
+          )}
+
+          {panelTab === "INFO" && (
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3 text-xs text-slate-300">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Variant</span>
+                <span className="font-bold uppercase text-white">{game.variant}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Time Control</span>
+                <span className="font-bold text-white">
+                  {Math.floor(game.baseSeconds / 60)}+{game.incrementSeconds}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Opening</span>
+                <span className="font-bold text-amber-300">{liveOpening?.name ?? "Standard"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Live Analysis</span>
+                <span className="font-bold text-white">
+                  {game.liveAnalysisEnabled ? "Enabled" : "Fair Play (OFF)"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Takebacks</span>
+                <span className="font-bold text-white">
+                  {game.allowTakeback ? "Allowed" : "Disabled"}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

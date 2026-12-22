@@ -27,6 +27,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { resolveUniversalChessImport } from "@/lib/importMatch";
 import { Chess7Board, type SquareBadge } from "@/components/Chess7Board";
+import { ChessComMoveTable } from "@/components/ChessComMoveTable";
 import { KeyMomentsCoach } from "@/components/KeyMomentsCoach";
 import { LabCoachWidget } from "@/components/LabCoachWidget";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
@@ -98,6 +99,7 @@ function AnalysisContent() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showQuantumSplit, setShowQuantumSplit] = useState(false);
+  const [moveViewMode, setMoveViewMode] = useState<"TABLE" | "TREE">("TABLE");
   const [quantumStep, setQuantumStep] = useState(1);
   const [importLoading, setImportLoading] = useState(false);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -623,16 +625,62 @@ function AnalysisContent() {
 
           {/* Chess Branching Diagram — Main Line & Multi-Branch Variations */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-400">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <GitBranch className="h-3.5 w-3.5 text-cyan-300" />
                 {isOnMainLine ? "Main Line" : "Branch Line"} (
                 {analysis.isAnalyzing ? `Analyzing ${analysis.progress}%` : "Complete"})
               </span>
-              {currentEval?.bestMoveSan && (
-                <span className="text-emerald-400">Best: {currentEval.bestMoveSan}</span>
-              )}
+              <div className="flex items-center gap-2">
+                {currentEval?.bestMoveSan && (
+                  <span className="text-emerald-400">Best: {currentEval.bestMoveSan}</span>
+                )}
+                <div className="inline-flex rounded-lg bg-slate-900 p-0.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setMoveViewMode("TABLE")}
+                    className={`rounded-md px-2 py-0.5 font-black ${
+                      moveViewMode === "TABLE" ? "bg-amber-400 text-slate-950" : "text-slate-300"
+                    }`}
+                  >
+                    Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMoveViewMode("TREE")}
+                    className={`rounded-md px-2 py-0.5 font-black ${
+                      moveViewMode === "TREE" ? "bg-amber-400 text-slate-950" : "text-slate-300"
+                    }`}
+                  >
+                    Tree
+                  </button>
+                </div>
+              </div>
             </div>
+
+            {moveViewMode === "TABLE" ? (
+              <ChessComMoveTable
+                moves={lineNodes.map((n) => ({
+                  ply: n.ply,
+                  moveNumber: n.moveNumber,
+                  color: n.color,
+                  san: n.san,
+                  fenAfter: n.fenAfter,
+                }))}
+                activePly={currentNode.ply}
+                openingName={opening?.name ?? null}
+                analyzedMoves={analysis.analyzedMoves}
+                onSelectPly={(targetPly) => {
+                  if (targetPly <= 0) {
+                    setCurrentNodeId(moveTree.rootId);
+                    return;
+                  }
+                  const target = lineNodes.find((n) => n.ply === targetPly);
+                  if (target) setCurrentNodeId(target.id);
+                }}
+              />
+            ) : (
+              <>
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 font-mono text-xs">
               {treeRows.map((row) => (
                 <div
@@ -721,6 +769,8 @@ function AnalysisContent() {
                 <ChevronLast className="h-4 w-4" />
               </button>
             </div>
+              </>
+            )}
 
             {/* Save MoveTree as Spaced-Repetition Repertoire */}
             <div className="mt-3 space-y-2 border-t border-white/10 pt-3 text-xs">

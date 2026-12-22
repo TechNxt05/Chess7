@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
+import { ChessComMoveTable } from "@/components/ChessComMoveTable";
 import { CustomBoardEditor } from "@/components/CustomBoardEditor";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
 import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
@@ -143,6 +144,9 @@ function PlayPageContent() {
       // ignore
     }
   }, []);
+
+  const [localViewPly, setLocalViewPly] = useState<number | null>(null);
+  const [lastLocalMoveTs, setLastLocalMoveTs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     const customBotId = search.get("customBotId");
@@ -1216,46 +1220,65 @@ function PlayPageContent() {
               />
             )}
             <div className="min-w-0 flex-1">
-              <Chess7Board
-                fen={localGame.fen}
-                orientation={mode === "BOT" && humanColor === "b" ? "black" : "white"}
-                turnColor={localGame.turn === "w" ? "white" : "black"}
-                movableColor={
-                  localGame.status !== "LIVE"
-                    ? "none"
-                    : mode === "BOT"
-                      ? humanColor === "w"
-                        ? "white"
-                        : "black"
-                      : localGame.turn === "w"
-                        ? "white"
-                        : "black"
-                }
-                dests={dests}
-                arrows={localBestArrows}
-                lastMove={
-                  localGame.moves.length > 0
-                    ? [
-                        localGame.moves[localGame.moves.length - 1].from,
-                        localGame.moves[localGame.moves.length - 1].to,
-                      ]
-                    : null
-                }
-                checkColor={localGame.inCheck ? (localGame.turn === "w" ? "white" : "black") : false}
-                onMove={(from, to, promotion) => {
-                  setAssistEval(null);
-                  setLocalGame((prev) => {
-                    const next = applyVariantMove(prev, { from, to, promotion, elapsedMs: 1000 });
-                    if (next) {
-                      playChessSound(
-                        next.isCheckmate ? "checkmate" : next.inCheck ? "check" : "move",
-                        soundPack
-                      );
+              {(() => {
+                const totalPlies = localGame.moves.length;
+                const activePly = localViewPly !== null ? Math.min(localViewPly, totalPlies) : totalPlies;
+                const viewingHistory = activePly < totalPlies;
+                const shownFen =
+                  activePly === 0
+                    ? localGame.initialFen
+                    : (localGame.moves[activePly - 1]?.fenAfter ?? localGame.fen);
+                const shownLastMove: [string, string] | null =
+                  activePly > 0 && localGame.moves[activePly - 1]
+                    ? [localGame.moves[activePly - 1]!.from, localGame.moves[activePly - 1]!.to]
+                    : null;
+                return (
+                  <Chess7Board
+                    fen={shownFen}
+                    orientation={mode === "BOT" && humanColor === "b" ? "black" : "white"}
+                    turnColor={localGame.turn === "w" ? "white" : "black"}
+                    movableColor={
+                      viewingHistory || localGame.status !== "LIVE"
+                        ? "none"
+                        : mode === "BOT"
+                          ? humanColor === "w"
+                            ? "white"
+                            : "black"
+                          : localGame.turn === "w"
+                            ? "white"
+                            : "black"
                     }
-                    return next ?? prev;
-                  });
-                }}
-              />
+                    dests={viewingHistory ? new Map() : dests}
+                    arrows={localBestArrows}
+                    lastMove={shownLastMove}
+                    checkColor={
+                      !viewingHistory && localGame.inCheck
+                        ? localGame.turn === "w"
+                          ? "white"
+                          : "black"
+                        : false
+                    }
+                    onMove={(from, to, promotion) => {
+                      if (viewingHistory) return;
+                      const nowTs = Date.now();
+                      const elapsedMs = Math.max(200, nowTs - lastLocalMoveTs);
+                      setLastLocalMoveTs(nowTs);
+                      setLocalViewPly(null);
+                      setAssistEval(null);
+                      setLocalGame((prev) => {
+                        const next = applyVariantMove(prev, { from, to, promotion, elapsedMs });
+                        if (next) {
+                          playChessSound(
+                            next.isCheckmate ? "checkmate" : next.inCheck ? "check" : "move",
+                            soundPack
+                          );
+                        }
+                        return next ?? prev;
+                      });
+                    }}
+                  />
+                );
+              })()}
             </div>
           </div>
 
@@ -2026,41 +2049,18 @@ function PlayPageContent() {
               </div>
             )}
 
-            <div className="max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/60 p-3 text-xs">
-              {localGame.moves.length === 0 ? (
-                <div className="text-slate-500">Make the first move on the board!</div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {localGame.moves.map((m) => (
-                    <span key={m.ply} className="rounded bg-white/10 px-2 py-0.5 font-bold text-slate-200">
-                      {m.color === "w" ? `${m.moveNumber}. ` : ""}
-                      {m.san}
-                    </span>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLocalGame(
-                        createInitialGameState({
-                          id: `swindle-${Date.now()}`,
-                          variant: "standard",
-                          whiteName: playerName,
-                          blackName: `${selectedBot.name} (Swindle)`,
-                          baseSeconds: 300,
-                          incrementSeconds: 3,
-                          liveAnalysisEnabled: true,
-                          // Down a full Rook for Swindle / Blunder-Recovery sparring
-                          initialFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1",
-                        })
-                      );
-                    }}
-                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/20"
-                  >
-                    Swindle (-Rook)
-                  </button>
-                </div>
-              )}
-            </div>
+            <ChessComMoveTable
+              moves={localGame.moves}
+              activePly={localViewPly !== null ? Math.min(localViewPly, localGame.moves.length) : localGame.moves.length}
+              onSelectPly={(p) => setLocalViewPly(p >= localGame.moves.length ? null : p)}
+              openingName={
+                localGame.openingName
+                  ? `${localGame.openingEco ? `${localGame.openingEco}: ` : ""}${localGame.openingName}`
+                  : null
+              }
+              analyzedMoves={localAnalysisUnlocked ? localAnalysis.analyzedMoves : undefined}
+              isLiveGame={localGame.status === "LIVE"}
+            />
           </div>
         </div>
       )}
