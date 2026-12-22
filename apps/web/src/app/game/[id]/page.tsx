@@ -14,6 +14,7 @@ import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Share2, Undo2,
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
 import { ChessComMoveTable } from "@/components/ChessComMoveTable";
+import { SignalBars } from "@/components/SignalBars";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
 import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
@@ -52,6 +53,15 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const [showShareModal, setShowShareModal] = useState(false);
   const [viewPly, setViewPly] = useState<number | null>(null);
   const [panelTab, setPanelTab] = useState<"MOVES" | "CHAT" | "INFO">("MOVES");
+  const [selfOnline, setSelfOnline] = useState(true);
+  const [network, setNetwork] = useState<{
+    w: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
+    b: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
+  }>({
+    w: { connected: true, latencyMs: 60, disconnectedAt: null },
+    b: { connected: true, latencyMs: 60, disconnectedAt: null },
+  });
+  const [disconnectCountdown, setDisconnectCountdown] = useState<number | null>(null);
 
   // Live Analysis state
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
@@ -140,6 +150,26 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     const onDrawOffer = ({ from }: { from: "w" | "b" }) => setDrawOfferedBy(from);
     const onTakebackReq = ({ from }: { from: "w" | "b" }) => setTakebackRequestedBy(from);
     const onTakebackRes = () => setTakebackRequestedBy(null);
+    const onNetwork = (snap: {
+      w: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
+      b: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
+    }) => {
+      setNetwork(snap);
+    };
+    let lastRttMs = 60;
+    const onPong = ({ clientTs }: { clientTs: number }) => {
+      lastRttMs = Math.max(1, Date.now() - clientTs);
+    };
+    const onSocketDisconnect = () => setSelfOnline(false);
+    const onSocketConnect = () => {
+      setSelfOnline(true);
+      emitJoin();
+    };
+    const onBrowserOffline = () => setSelfOnline(false);
+    const onBrowserOnline = () => {
+      setSelfOnline(true);
+      if (socket.connected) emitJoin();
+    };
 
     socket.on("game:role", onRole);
     socket.on("game:spectator_count", onSpectators);
@@ -148,8 +178,23 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     socket.on("game:draw_offered", onDrawOffer);
     socket.on("game:takeback_requested", onTakebackReq);
     socket.on("game:takeback_resolved", onTakebackRes);
+    socket.on("game:network", onNetwork);
+    socket.on("game:pong", onPong);
+    socket.on("disconnect", onSocketDisconnect);
+    socket.on("connect", onSocketConnect);
+    if (typeof window !== "undefined") {
+      window.addEventListener("offline", onBrowserOffline);
+      window.addEventListener("online", onBrowserOnline);
+    }
+
+    const pingTimer = setInterval(() => {
+      if (socket.connected) {
+        socket.emit("game:ping", { gameId: id, clientTs: Date.now(), latencyMs: lastRttMs });
+      }
+    }, 3000);
 
     return () => {
+      clearInterval(pingTimer);
       socket.off("connect", emitJoin);
       socket.off("game:role", onRole);
       socket.off("game:spectator_count", onSpectators);
@@ -158,8 +203,35 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       socket.off("game:draw_offered", onDrawOffer);
       socket.off("game:takeback_requested", onTakebackReq);
       socket.off("game:takeback_resolved", onTakebackRes);
+      socket.off("game:network", onNetwork);
+      socket.off("game:pong", onPong);
+      socket.off("disconnect", onSocketDisconnect);
+      socket.off("connect", onSocketConnect);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("offline", onBrowserOffline);
+        window.removeEventListener("online", onBrowserOnline);
+      }
     };
   }, [id, authLoading, guestName, spectateParam, user?.id, user?.username, soundPack]);
+
+  useEffect(() => {
+    if (!game || game.status !== "LIVE") {
+      setDisconnectCountdown(null);
+      return;
+    }
+    const oppNet = role === "b" ? network.w : network.b;
+    if (oppNet.connected || !oppNet.disconnectedAt) {
+      setDisconnectCountdown(null);
+      return;
+    }
+    const updateCountdown = () => {
+      const elapsedSec = Math.floor((Date.now() - (oppNet.disconnectedAt ?? Date.now())) / 1000);
+      setDisconnectCountdown(Math.max(0, 60 - elapsedSec));
+    };
+    updateCountdown();
+    const timer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(timer);
+  }, [game, role, network]);
 
   useEffect(() => {
     if (!game || game.status !== "LIVE") return;
@@ -356,8 +428,24 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-7">
+          {!selfOnline && (
+            <div className="mx-auto max-w-[520px] rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-center text-xs font-bold text-rose-200">
+              ⚠️ Your internet connection dropped — reconnecting automatically...
+            </div>
+          )}
+          {selfOnline && game.status === "LIVE" && disconnectCountdown !== null && (
+            <div className="mx-auto max-w-[520px] rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-center text-xs font-bold text-amber-200">
+              ⚠️ Opponent ({role === "b" ? game.whiteName : game.blackName}) disconnected — waiting to reconnect (auto-win in {disconnectCountdown}s)
+            </div>
+          )}
           <div className="mx-auto flex max-w-[520px] items-center justify-between rounded-xl bg-white/5 px-4 py-2 text-sm font-bold">
-            <span>{orientation === "white" ? game.blackName : game.whiteName}</span>
+            <div className="flex items-center gap-2">
+              <span>{orientation === "white" ? game.blackName : game.whiteName}</span>
+              <SignalBars
+                connected={orientation === "white" ? network.b.connected : network.w.connected}
+                latencyMs={orientation === "white" ? network.b.latencyMs : network.w.latencyMs}
+              />
+            </div>
             <span className="font-mono text-lg text-amber-300">
               {fmt(orientation === "white" ? blackMs : whiteMs)}
             </span>
@@ -392,7 +480,16 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
           </div>
 
           <div className="mx-auto flex max-w-[520px] items-center justify-between rounded-xl bg-white/5 px-4 py-2 text-sm font-bold">
-            <span>{orientation === "white" ? game.whiteName : game.blackName}</span>
+            <div className="flex items-center gap-2">
+              <span>{orientation === "white" ? game.whiteName : game.blackName}</span>
+              <SignalBars
+                connected={
+                  selfOnline &&
+                  (orientation === "white" ? network.w.connected : network.b.connected)
+                }
+                latencyMs={orientation === "white" ? network.w.latencyMs : network.b.latencyMs}
+              />
+            </div>
             <span className="font-mono text-lg text-amber-300">
               {fmt(orientation === "white" ? whiteMs : blackMs)}
             </span>

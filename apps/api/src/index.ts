@@ -52,6 +52,13 @@ await app.register(cors, {
   credentials: true,
 });
 
+interface PlayerNetworkState {
+  connected: boolean;
+  latencyMs: number;
+  disconnectedAt: number | null;
+  socketId: string | null;
+}
+
 interface LiveGameRoom {
   state: Chess7GameState;
   whiteId?: string | null;
@@ -64,6 +71,20 @@ interface LiveGameRoom {
   chat: Array<{ id: string; sender: string; text: string; timestamp: string }>;
   drawOfferFrom?: "w" | "b" | null;
   takebackFrom?: "w" | "b" | null;
+  network?: { w: PlayerNetworkState; b: PlayerNetworkState };
+  disconnectTimers?: {
+    w?: ReturnType<typeof setTimeout>;
+    b?: ReturnType<typeof setTimeout>;
+  };
+}
+
+function getRoomNetworkSnapshot(room: LiveGameRoom) {
+  const w = room.network?.w ?? { connected: Boolean(room.whiteId || room.whiteGuestId), latencyMs: 60, disconnectedAt: null };
+  const b = room.network?.b ?? { connected: Boolean(room.blackId || room.blackGuestId), latencyMs: 60, disconnectedAt: null };
+  return {
+    w: { connected: w.connected, latencyMs: w.latencyMs, disconnectedAt: w.disconnectedAt },
+    b: { connected: b.connected, latencyMs: b.latencyMs, disconnectedAt: b.disconnectedAt },
+  };
 }
 
 const liveGames = new Map<string, LiveGameRoom>();
@@ -1477,11 +1498,63 @@ io.on("connection", (socket) => {
         io.to(`game:${gameId}`).emit("game:spectator_count", { count: room.spectators.size });
       } else {
         room.spectators.delete(socket.id);
+        if (!room.network) {
+          room.network = {
+            w: { connected: false, latencyMs: 60, disconnectedAt: null, socketId: null },
+            b: { connected: false, latencyMs: 60, disconnectedAt: null, socketId: null },
+          };
+        }
+        if (room.disconnectTimers?.[role]) {
+          clearTimeout(room.disconnectTimers[role]);
+          delete room.disconnectTimers[role];
+        }
+        room.network[role] = {
+          connected: true,
+          latencyMs: room.network[role].latencyMs || 60,
+          disconnectedAt: null,
+          socketId: socket.id,
+        };
+        io.to(`game:${gameId}`).emit("game:network", getRoomNetworkSnapshot(room));
       }
 
       socket.emit("game:role", { role });
       socket.emit("game:spectator_count", { count: room.spectators.size });
       socket.emit("game:state", { state: room.state });
+      socket.emit("game:network", getRoomNetworkSnapshot(room));
+    }
+  );
+
+  socket.on(
+    "game:ping",
+    ({
+      gameId,
+      clientTs,
+      latencyMs,
+    }: {
+      gameId: string;
+      clientTs: number;
+      latencyMs?: number;
+    }) => {
+      socket.emit("game:pong", { clientTs });
+      const room = liveGames.get(gameId);
+      if (!room || typeof latencyMs !== "number" || !Number.isFinite(latencyMs)) return;
+      const rolesMap = socket.data.gameRoles as Map<string, "w" | "b" | "spectator">;
+      const role = rolesMap.get(gameId);
+      if (role !== "w" && role !== "b") return;
+      if (!room.network) {
+        room.network = {
+          w: { connected: false, latencyMs: 60, disconnectedAt: null, socketId: null },
+          b: { connected: false, latencyMs: 60, disconnectedAt: null, socketId: null },
+        };
+      }
+      room.network[role] = {
+        ...room.network[role],
+        connected: true,
+        latencyMs: Math.max(1, Math.min(9999, Math.round(latencyMs))),
+        disconnectedAt: null,
+        socketId: socket.id,
+      };
+      io.to(`game:${gameId}`).emit("game:network", getRoomNetworkSnapshot(room));
     }
   );
 
@@ -1744,10 +1817,40 @@ io.on("connection", (socket) => {
     const rolesMap = socket.data.gameRoles as Map<string, "w" | "b" | "spectator"> | undefined;
     if (rolesMap) {
       for (const [gid, role] of rolesMap.entries()) {
+        const room = liveGames.get(gid);
+        if (!room) continue;
         if (role === "spectator") {
-          const room = liveGames.get(gid);
-          if (room && room.spectators.delete(socket.id)) {
+          if (room.spectators.delete(socket.id)) {
             io.to(`game:${gid}`).emit("game:spectator_count", { count: room.spectators.size });
+          }
+        } else if ((role === "w" || role === "b") && room.network?.[role]?.socketId === socket.id) {
+          room.network[role] = {
+            ...room.network[role],
+            connected: false,
+            disconnectedAt: Date.now(),
+            socketId: null,
+          };
+          io.to(`game:${gid}`).emit("game:network", getRoomNetworkSnapshot(room));
+
+          if (room.state.status === "LIVE") {
+            if (!room.disconnectTimers) room.disconnectTimers = {};
+            if (room.disconnectTimers[role]) clearTimeout(room.disconnectTimers[role]);
+            room.disconnectTimers[role] = setTimeout(() => {
+              const latest = liveGames.get(gid);
+              if (!latest || latest.state.status !== "LIVE") return;
+              if (latest.network?.[role]?.connected) return;
+              latest.state = {
+                ...latest.state,
+                status: "COMPLETED",
+                result: role === "w" ? "0-1" : "1-0",
+                resultReason: `${role === "w" ? "White" : "Black"} disconnected (abandoned)`,
+              };
+              io.to(`game:${gid}`).emit("game:state", { state: latest.state });
+              setUserGameStatus(latest.whiteId, "ONLINE");
+              setUserGameStatus(latest.blackId, "ONLINE");
+              persistGameAsync(latest);
+              void applyRatingsIfNeeded(latest);
+            }, 60_000);
           }
         }
       }
