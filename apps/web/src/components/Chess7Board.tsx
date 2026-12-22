@@ -91,17 +91,8 @@ export function Chess7Board({
       cg.redrawAll();
     });
     ro.observe(containerRef.current);
-    const heatmapBySquare = useMemo(() => {
-    if (!showHeatmap) return null;
-    try {
-      const list = computeBoardControlHeatmap(fen);
-      return new Map(list.map((item) => [item.square, item]));
-    } catch {
-      return null;
-    }
-  }, [showHeatmap, fen]);
 
-  return () => {
+    return () => {
       ro.disconnect();
       cg.destroy();
       apiRef.current = null;
@@ -254,17 +245,8 @@ export function Chess7Board({
               const rankNum = orientation === "white" ? 8 - row : row + 1;
               const sq = `${String.fromCharCode(97 + fileIdx)}${rankNum}`;
               const visible = fogVisibleSquares.has(sq);
-              const heatmapBySquare = useMemo(() => {
-    if (!showHeatmap) return null;
-    try {
-      const list = computeBoardControlHeatmap(fen);
-      return new Map(list.map((item) => [item.square, item]));
-    } catch {
-      return null;
-    }
-  }, [showHeatmap, fen]);
 
-  return (
+              return (
                 <div
                   key={sq}
                   aria-hidden="true"
@@ -321,17 +303,8 @@ export function Chess7Board({
           if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) return null;
           const col = orientation === "white" ? fileIdx : 7 - fileIdx;
           const row = orientation === "white" ? 7 - rankIdx : rankIdx;
-          const heatmapBySquare = useMemo(() => {
-    if (!showHeatmap) return null;
-    try {
-      const list = computeBoardControlHeatmap(fen);
-      return new Map(list.map((item) => [item.square, item]));
-    } catch {
-      return null;
-    }
-  }, [showHeatmap, fen]);
 
-  return (
+          return (
             <div
               className="pointer-events-none absolute z-20"
               style={{
