@@ -79,7 +79,7 @@ function AnalysisContent() {
   const [flipped, setFlipped] = useState(false);
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
   const [analysisEnabled, setAnalysisEnabled] = useState(true);
-  const [analysisDepth, setAnalysisDepth] = useState<13 | 17>(13);
+  const [analysisDepth, setAnalysisDepth] = useState<13 | 17 | 21>(13);
   const [multiPv2, setMultiPv2] = useState(false);
   const [accuracyMode, setAccuracyMode] = useState<AccuracyMode>("STANDARD");
   const [pgnInput, setPgnInput] = useState("");
@@ -369,11 +369,22 @@ function AnalysisContent() {
             Analysis: {analysisEnabled ? "ON" : "OFF"}
           </button>
           <select
-            value={engineMode === "LICHESS" ? "LICHESS" : analysisDepth === 17 ? "SF17" : "SF13"}
+            value={
+              engineMode === "LICHESS"
+                ? "LICHESS"
+                : analysisDepth === 21
+                  ? "SF21"
+                  : analysisDepth === 17
+                    ? "SF17"
+                    : "SF13"
+            }
             onChange={(e) => {
               const v = e.target.value;
               if (v === "LICHESS") {
                 setEngineMode("LICHESS");
+              } else if (v === "SF21") {
+                setEngineMode("STOCKFISH");
+                setAnalysisDepth(21);
               } else if (v === "SF17") {
                 setEngineMode("STOCKFISH");
                 setAnalysisDepth(17);
@@ -382,11 +393,13 @@ function AnalysisContent() {
                 setAnalysisDepth(13);
               }
             }}
+            title="Depth 13 is fast for full games. Depth 21 runs locally in browser WASM and takes much longer (3–12s per move)."
             aria-label="Analysis Engine Model"
             className="rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white outline-none"
           >
             <option value="SF13">Stockfish 19 Lite (d13)</option>
             <option value="SF17">Stockfish 19 Deep (d17)</option>
+            <option value="SF21">Stockfish 19 Ultra (d21 • Slow)</option>
             <option value="LICHESS">Lichess Cloud (NNUE)</option>
           </select>
           <button
@@ -426,6 +439,22 @@ function AnalysisContent() {
           </button>
         </div>
       </div>
+
+      {analysisEnabled && engineMode === "STOCKFISH" && analysisDepth === 21 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-200">
+          <span>
+            ⚠️ <strong>Depth 21 (Ultra)</strong> runs locally in single-threaded browser WASM and can take{" "}
+            <strong>3–12s per move</strong> (several minutes for a full game). Best for inspecting critical positions.
+          </span>
+          <button
+            type="button"
+            onClick={() => setAnalysisDepth(13)}
+            className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+          >
+            Switch to Fast (d13)
+          </button>
+        </div>
+      )}
 
       {!isOnMainLine && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/40 bg-cyan-500/10 px-4 py-2.5 text-xs">
