@@ -234,7 +234,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   }, [game, role, network]);
 
   useEffect(() => {
-    if (!game || game.status !== "LIVE") return;
+    if (!game || game.status !== "LIVE" || !selfOnline) return;
     const turnStartedAt = Date.now();
     const baseWhite = game.whiteTimeMs;
     const baseBlack = game.blackTimeMs;
@@ -259,7 +259,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       }
     }, 250);
     return () => clearInterval(timer);
-  }, [game, id]);
+  }, [game, id, selfOnline]);
 
   const analysisUnlocked = Boolean(
     game && (game.liveAnalysisEnabled || game.status === "COMPLETED")
@@ -430,7 +430,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
         <div className="space-y-3 lg:col-span-7">
           {!selfOnline && (
             <div className="mx-auto max-w-[520px] rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-center text-xs font-bold text-rose-200">
-              ⚠️ Your internet connection dropped — reconnecting automatically...
+              ⚠️ Connection to server lost — clock paused on your screen while reconnecting...
             </div>
           )}
           {selfOnline && game.status === "LIVE" && disconnectCountdown !== null && (

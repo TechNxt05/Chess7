@@ -1410,7 +1410,7 @@ io.on("connection", (socket) => {
 
   socket.on(
     "game:join",
-    ({
+    async ({
       gameId,
       playerName,
       userId,
@@ -1424,7 +1424,26 @@ io.on("connection", (socket) => {
       spectate?: boolean;
     }) => {
       socket.join(`game:${gameId}`);
-      const room = liveGames.get(gameId);
+      let room = liveGames.get(gameId);
+      if (!room && db) {
+        try {
+          const [row] = await db.select().from(games).where(eq(games.id, gameId));
+          if (row?.stateJson) {
+            room = {
+              state: row.stateJson as unknown as Chess7GameState,
+              whiteId: row.whiteId,
+              blackId: row.blackId,
+              lastMoveAt: Date.now(),
+              inviteCode: row.inviteCode,
+              spectators: new Set(),
+              chat: [],
+            };
+            liveGames.set(gameId, room);
+          }
+        } catch {
+          // ignore DB rehydration errors
+        }
+      }
       if (!room) return;
 
       const resolvedUserId = authUser?.userId || userId || null;
