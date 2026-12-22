@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useMobileAuth } from "../../src/context/AuthContext";
+import { apiFetch } from "../../src/lib/api";
 
 const QUICK_CONTROLS = [
   { tc: "1+0", label: "Bullet" },
@@ -18,6 +19,41 @@ const QUICK_CONTROLS = [
 export default function HomeTab() {
   const router = useRouter();
   const { user } = useMobileAuth();
+  const [activeGame, setActiveGame] = useState<{
+    id: string;
+    whiteName: string;
+    blackName: string;
+    variant: string;
+  } | null>(null);
+  const autoOpenedGameRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setActiveGame(null);
+      return;
+    }
+    let cancelled = false;
+    void apiFetch<{
+      activeGame: {
+        id: string;
+        whiteName: string;
+        blackName: string;
+        variant: string;
+      } | null;
+    }>("/api/games/active")
+      .then((res) => {
+        if (cancelled) return;
+        setActiveGame(res.activeGame);
+        if (res.activeGame && autoOpenedGameRef.current !== res.activeGame.id) {
+          autoOpenedGameRef.current = res.activeGame.id;
+          router.push(`/game/${res.activeGame.id}` as never);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user, router]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -33,6 +69,20 @@ export default function HomeTab() {
           </Text>
         </View>
       </View>
+
+      {activeGame && (
+        <TouchableOpacity
+          style={[styles.actionRow, { borderColor: "rgba(52,211,153,0.5)", backgroundColor: "rgba(16,185,129,0.12)" }]}
+          onPress={() => router.push(`/game/${activeGame.id}` as never)}
+        >
+          <Text style={[styles.actionTitle, { color: "#6ee7b7" }]}>
+            ● Live Match in Progress — Resume →
+          </Text>
+          <Text style={styles.actionSub}>
+            {activeGame.whiteName} vs {activeGame.blackName} ({activeGame.variant})
+          </Text>
+        </TouchableOpacity>
+      )}
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Quick Pairing</Text>

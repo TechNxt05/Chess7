@@ -759,6 +759,68 @@ app.get("/api/games/recent", async () => {
   return { games: combined.slice(0, 20) };
 });
 
+app.get("/api/games/active", async (req) => {
+  const auth = getAuthUser(req);
+  const q = req.query as { guestId?: string };
+  const guestId = q.guestId?.trim() || null;
+  if (!auth?.userId && !guestId) {
+    return { activeGame: null };
+  }
+
+  for (const r of liveGames.values()) {
+    if (r.state.status !== "LIVE") continue;
+    const isWhite =
+      (auth?.userId && r.whiteId === auth.userId) ||
+      (guestId && r.whiteGuestId === guestId);
+    const isBlack =
+      (auth?.userId && r.blackId === auth.userId) ||
+      (guestId && r.blackGuestId === guestId);
+    if (isWhite || isBlack) {
+      return {
+        activeGame: {
+          id: r.state.id,
+          variant: r.state.variant,
+          whiteName: r.state.whiteName,
+          blackName: r.state.blackName,
+          turn: r.state.turn,
+          status: r.state.status,
+          color: isWhite ? ("w" as const) : ("b" as const),
+        },
+      };
+    }
+  }
+
+  if (db && auth?.userId) {
+    const [row] = await db
+      .select()
+      .from(games)
+      .where(
+        and(
+          eq(games.status, "LIVE"),
+          or(eq(games.whiteId, auth.userId), eq(games.blackId, auth.userId))
+        )
+      )
+      .orderBy(desc(games.updatedAt))
+      .limit(1);
+    if (row) {
+      const state = row.stateJson as Chess7GameState | null;
+      return {
+        activeGame: {
+          id: row.id,
+          variant: row.variant,
+          whiteName: row.whiteName,
+          blackName: row.blackName,
+          turn: state?.turn ?? "w",
+          status: row.status,
+          color: row.whiteId === auth.userId ? ("w" as const) : ("b" as const),
+        },
+      };
+    }
+  }
+
+  return { activeGame: null };
+});
+
 app.get("/api/games/:id", async (req, reply) => {
   const { id } = req.params as { id: string };
   let room = liveGames.get(id);

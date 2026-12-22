@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Brain, Check, Swords, UserPlus, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { apiFetch } from "@/lib/api";
@@ -49,10 +49,47 @@ const PresenceContext = createContext<PresenceContextValue | null>(null);
 
 export function PresenceAndInvitesProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, refreshMe, setPendingFriendCount } = useAuth();
   const [friends, setFriends] = useState<FriendItem[]>([]);
   const [incomingInvite, setIncomingInvite] = useState<IncomingMatchInvite | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [activeGameBanner, setActiveGameBanner] = useState<{
+    id: string;
+    whiteName: string;
+    blackName: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (pathname?.startsWith("/game/")) {
+      setActiveGameBanner(null);
+      return;
+    }
+    let guestId = "";
+    try {
+      guestId = sessionStorage.getItem("chess7_guest_id") || localStorage.getItem("chess7_guest_id") || "";
+    } catch {
+      // ignore
+    }
+    if (!user && !guestId) return;
+
+    const qs = guestId ? `?guestId=${encodeURIComponent(guestId)}` : "";
+    void apiFetch<{
+      activeGame: { id: string; whiteName: string; blackName: string } | null;
+    }>(`/api/games/active${qs}`)
+      .then((res) => {
+        if (!res.activeGame) {
+          setActiveGameBanner(null);
+          return;
+        }
+        setActiveGameBanner(res.activeGame);
+        if (pathname === "/" || pathname === "/play") {
+          router.replace(`/game/${res.activeGame.id}`);
+        }
+      })
+      .catch(() => {});
+  }, [user, pathname, router]);
 
   const refreshFriends = async () => {
     if (!user) {
@@ -242,6 +279,16 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
             </div>
           </div>
         </div>
+      )}
+      {activeGameBanner && !pathname?.startsWith("/game/") && (
+        <button
+          type="button"
+          onClick={() => router.push(`/game/${activeGameBanner.id}`)}
+          className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-2xl border border-emerald-400/50 bg-slate-950/95 px-4 py-2.5 text-xs font-black text-emerald-300 shadow-2xl backdrop-blur hover:bg-slate-900 sm:bottom-5"
+        >
+          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+          Live Match: {activeGameBanner.whiteName} vs {activeGameBanner.blackName} — Resume →
+        </button>
       )}
     </PresenceContext.Provider>
   );
