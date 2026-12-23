@@ -2,7 +2,7 @@ import { Crazyhouse } from "chessops/variant";
 import { parseFen, makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { chessgroundDests } from "chessops/compat";
-import { isDrop, isNormal, makeSquare, parseUci, squareFile, type Color, type Role } from "chessops";
+import { isDrop, isNormal, makeSquare, parseSquare, parseUci, squareFile, type Color, type Role } from "chessops";
 
 export type BughouseBoardId = "A" | "B";
 export type BughouseSeatKey = "aWhite" | "aBlack" | "bBlack" | "bWhite";
@@ -117,10 +117,18 @@ export function applyBughouseMove(params: {
   const partnerPos = Crazyhouse.fromSetup(parseFen(params.partnerFen).unwrap()).unwrap();
   const moverColor: Color = sourcePos.turn;
 
-  const uci =
-    params.move.kind === "drop"
-      ? `${ROLE_TO_UCI_DROP[params.move.role]}@${params.move.to}`
-      : `${params.move.from}${params.move.to}${params.move.promotion ?? ""}`;
+  let uci: string;
+  if (params.move.kind === "drop") {
+    uci = `${ROLE_TO_UCI_DROP[params.move.role]}@${params.move.to}`;
+  } else {
+    // Bots and older clients always send a promotion piece; ignore it unless a pawn promotes.
+    const from = parseSquare(params.move.from);
+    const promotes =
+      from !== undefined &&
+      sourcePos.board.get(from)?.role === "pawn" &&
+      /[18]$/.test(params.move.to);
+    uci = `${params.move.from}${params.move.to}${promotes ? params.move.promotion ?? "q" : ""}`;
+  }
 
   const parsed = parseUci(uci);
   if (!parsed || !sourcePos.isLegal(parsed)) return null;
@@ -129,7 +137,8 @@ export function applyBughouseMove(params: {
   let transferredRole: BughouseDropRole | null = null;
   if (isNormal(parsed)) {
     const targetPiece = sourcePos.board.get(parsed.to);
-    if (targetPiece && targetPiece.role !== "king") {
+    // Castling can be sent as "king takes own rook": that is not a capture.
+    if (targetPiece && targetPiece.color !== moverColor && targetPiece.role !== "king") {
       const wasPromoted = sourcePos.board.promoted.has(parsed.to);
       transferredRole = wasPromoted ? "pawn" : (targetPiece.role as BughouseDropRole);
     } else if (

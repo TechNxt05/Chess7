@@ -22,9 +22,16 @@ export default function ProfileTab() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const submit = async () => {
+    if (busy) return;
     setError(null);
+    if (mode === "register" && password.length < 8) {
+      setError("Use a password with at least 8 characters.");
+      return;
+    }
+    setBusy(true);
     try {
       if (mode === "login") {
         await login(username.trim(), password);
@@ -33,6 +40,8 @@ export default function ProfileTab() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -68,8 +77,10 @@ export default function ProfileTab() {
             style={styles.input}
           />
           {error && <Text style={styles.error}>{error}</Text>}
-          <TouchableOpacity style={styles.primaryBtn} onPress={submit}>
-            <Text style={styles.primaryText}>{mode === "login" ? "Login" : "Register"}</Text>
+          <TouchableOpacity style={styles.primaryBtn} onPress={() => void submit()} disabled={busy}>
+            <Text style={styles.primaryText}>
+              {busy ? "Please wait..." : mode === "login" ? "Login" : "Register"}
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => setMode(mode === "login" ? "register" : "login")}>
             <Text style={styles.link}>
@@ -96,7 +107,7 @@ export default function ProfileTab() {
         {ratings.map((r) => (
           <View key={r.category} style={styles.rowBetween}>
             <Text style={styles.sub}>{r.category}</Text>
-            <Text style={styles.ratingVal}>{r.rating}</Text>
+            <Text style={styles.ratingVal}>{Math.round(r.rating)}</Text>
           </View>
         ))}
       </View>

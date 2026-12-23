@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Chess } from "chess.js";
-import { getLegalDestsMap, type ChessVariant } from "@chess7/chess-engine";
+import { getLegalDestsMap, toStandardCastlingUci, type ChessVariant } from "@chess7/chess-engine";
 import { MobileBoard } from "../src/components/MobileBoard";
 import { MobileShareModal } from "../src/components/MobileShareModal";
 import { apiFetch, WEB_BASE } from "../src/lib/api";
@@ -232,7 +232,7 @@ export default function MobileImportAnalysisScreen() {
               ? `${pv.cp >= 0 ? "+" : ""}${(pv.cp / 100).toFixed(2)}`
               : "0.00";
         const bestUci = pv.moves?.split(" ")[0];
-        setCloudEval({ label, best: bestUci });
+        setCloudEval({ label, best: bestUci ? toStandardCastlingUci(currentStep.fen, bestUci) : undefined });
       })
       .catch(() => {});
     return () => {

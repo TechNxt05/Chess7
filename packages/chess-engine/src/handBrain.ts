@@ -1,4 +1,4 @@
-import { Chess, type PieceSymbol } from "chess.js";
+import { getLegalDestsMap, listLegalMoves, parseFenPieces } from "./variants.js";
 
 export type HandBrainPieceType = "p" | "n" | "b" | "r" | "q" | "k";
 export type HandBrainSeatKey = "wBrain" | "wHand" | "bBrain" | "bHand";
@@ -15,16 +15,10 @@ export const HAND_BRAIN_PIECE_LABELS: Record<HandBrainPieceType, string> = {
 
 /**
  * Returns all piece types ("p" | "n" | "b" | "r" | "q" | "k") that have at least one
- * legal move in the given standard-chess FEN.
- * Castling counts under "k" (King).
+ * legal move. Castling (including Chess960 castling) counts under "k" (King).
  */
 export function getAvailableHandBrainPieceTypes(fen: string): HandBrainPieceType[] {
-  const chess = new Chess(fen);
-  const moves = chess.moves({ verbose: true });
-  const seen = new Set<HandBrainPieceType>();
-  for (const mv of moves) {
-    seen.add(mv.piece as HandBrainPieceType);
-  }
+  const seen = new Set(listLegalMoves("chess960", fen).map((m) => m.piece));
   const order: HandBrainPieceType[] = ["p", "n", "b", "r", "q", "k"];
   return order.filter((p) => seen.has(p));
 }
@@ -37,16 +31,12 @@ export function getFilteredLegalDestsForPieceType(
   fen: string,
   pieceType: HandBrainPieceType
 ): Map<string, string[]> {
-  const chess = new Chess(fen);
-  const moves = chess.moves({ verbose: true });
-  const dests = new Map<string, string[]>();
-  for (const mv of moves) {
-    if (mv.piece !== (pieceType as PieceSymbol)) continue;
-    const arr = dests.get(mv.from) ?? [];
-    if (!arr.includes(mv.to)) arr.push(mv.to);
-    dests.set(mv.from, arr);
+  const pieces = parseFenPieces(fen);
+  const out = new Map<string, string[]>();
+  for (const [from, tos] of getLegalDestsMap("chess960", fen)) {
+    if (tos.length > 0 && pieces.get(from)?.type === pieceType) out.set(from, tos);
   }
-  return dests;
+  return out;
 }
 
 /**

@@ -12,6 +12,21 @@ export interface CoachResponse {
   error?: string;
 }
 
+/**
+ * Providers retire models regularly, so each one can be changed from the environment without a
+ * code change (GEMINI_MODEL, GROQ_MODEL, OPENROUTER_MODEL).
+ */
+const DEFAULT_MODELS = {
+  gemini: "gemini-3.6-flash",
+  groq: "openai/gpt-oss-120b",
+  openrouter: "google/gemma-4-31b-it:free",
+} as const;
+
+function modelFor(provider: keyof typeof DEFAULT_MODELS): string {
+  const env = typeof process === "undefined" ? undefined : process.env[`${provider.toUpperCase()}_MODEL`];
+  return env?.trim() || DEFAULT_MODELS[provider];
+}
+
 export async function callGroundedChessCoach(
   req: LabCoachRequest,
   keys: {
@@ -44,19 +59,20 @@ export async function callGroundedChessCoach(
       return {
         ok: false,
         provider: "gemini",
-        model: "gemini-2.0-flash",
+        model: modelFor("gemini"),
         answer: "",
         latencyMs: Date.now() - started,
         error: "GEMINI_API_KEY not configured on server",
       };
     }
-    const model = "gemini-2.0-flash";
+    const model = modelFor("gemini");
     try {
       const res = await fetchImpl(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: "user", parts: [{ text: userPrompt }] }],
@@ -77,7 +93,7 @@ export async function callGroundedChessCoach(
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
       };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim() || "";
       return {
         ok: Boolean(text),
         provider: "gemini",
@@ -101,7 +117,7 @@ export async function callGroundedChessCoach(
 
   const isGroq = req.provider === "groq";
   const key = isGroq ? keys.groqKey?.trim() : keys.openrouterKey?.trim();
-  const model = isGroq ? "llama-3.3-70b-versatile" : "meta-llama/llama-3.3-70b-instruct:free";
+  const model = modelFor(isGroq ? "groq" : "openrouter");
   const url = isGroq
     ? "https://api.groq.com/openai/v1/chat/completions"
     : "https://openrouter.ai/api/v1/chat/completions";
@@ -120,6 +136,7 @@ export async function callGroundedChessCoach(
   try {
     const res = await fetchImpl(url, {
       method: "POST",
+      signal: AbortSignal.timeout(20_000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,

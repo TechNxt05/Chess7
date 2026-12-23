@@ -25,7 +25,8 @@ export function parseLocalChessInput(rawInput: string): LocalParsedImport | null
   // 2. Direct FEN
   if (/^([pnbrqkPNBRQK1-8]{1,8}\/){7}[pnbrqkPNBRQK1-8]{1,8}(\s+[wb]\s+[KQkq-]+\s+[a-h1-8-]+(\s+\d+\s+\d+)?)?$/.test(clean)) {
     try {
-      const c = new Chess(clean);
+      // A position copied without the rest of the FEN: assume White to move, no castling.
+      const c = new Chess(clean.includes(" ") ? clean : `${clean} w - - 0 1`);
       return { kind: "fen", fen: c.fen(), formatLabel: "FEN Position" };
     } catch {
       // fall through

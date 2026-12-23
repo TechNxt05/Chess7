@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Chess } from "chess.js";
-import type { LabModelAnalysisResult, LabModelId } from "@chess7/shared-types";
+import { competitorLabel, parseCompetitor } from "@chess7/benchmarking";
 import { ArrowLeftRight, Copy, Loader2, Pause, Play, Radio, RotateCcw, Swords, Volume2, VolumeX } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { apiFetch } from "@/lib/api";
@@ -12,17 +12,8 @@ import {
   speakBroadcastText,
   type BroadcastEventType,
 } from "@/lib/battleBroadcast";
-import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
-
-const BATTLE_MODELS: Array<{ id: LabModelId; label: string }> = [
-  { id: "stockfish-wasm", label: "Stockfish 19 (WASM)" },
-  { id: "laya", label: "Laya (Open-Source)" },
-  { id: "jev", label: "Jev (System-1)" },
-  { id: "stockfish-native", label: "Stockfish 19 (Worker)" },
-  { id: "lc0", label: "Lc0 (Neural Worker)" },
-  { id: "maia", label: "Maia (Human NN Worker)" },
-  { id: "berserk", label: "Berserk (Worker)" },
-];
+import { LAB_COMPETITORS, pgnMoves, runLabBattle, useLabAvailability } from "@/lib/labBattle";
+import { LabModelOptions } from "@/components/LabModelOptions";
 
 interface SavedBattle {
   id: string;
@@ -48,8 +39,9 @@ interface BroadcastEntry {
 }
 
 export default function ChessLabBattlesPage() {
-  const [whiteModel, setWhiteModel] = useState<LabModelId>("stockfish-wasm");
-  const [blackModel, setBlackModel] = useState<LabModelId>("laya");
+  const [whiteModel, setWhiteModel] = useState("stockfish-wasm");
+  const [blackModel, setBlackModel] = useState("stockfish-wasm:5");
+  const health = useLabAvailability();
   const [movetimeMs, setMovetimeMs] = useState(400);
   const [fen, setFen] = useState(new Chess().fen());
   const [pgn, setPgn] = useState("");
@@ -68,6 +60,8 @@ export default function ChessLabBattlesPage() {
   speechRef.current = speechEnabled;
 
   const stopRef = useRef(false);
+  /** Number of the newest battle; an older loop that is still waiting for a model must end. */
+  const battleRef = useRef(0);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
 
@@ -84,171 +78,126 @@ export default function ChessLabBattlesPage() {
     };
   }, []);
 
-  const getMoveForModel = async (
-    modelId: LabModelId,
-    currentFen: string
-  ): Promise<LabModelAnalysisResult> => {
-    if (modelId === "stockfish-wasm") {
-      return runBrowserStockfishLab({ fen: currentFen, movetimeMs, multiPv: 1 });
-    }
-    const res = await apiFetch<{ results: LabModelAnalysisResult[] }>("/api/lab/analyze", {
-      method: "POST",
-      body: JSON.stringify({ fen: currentFen, modelIds: [modelId], movetimeMs, multiPv: 1 }),
-    });
-    return res.results[0];
-  };
-
   const startBattle = async () => {
     stopRef.current = false;
+    const battle = ++battleRef.current;
+    const stopped = () => stopRef.current || battleRef.current !== battle;
     setPaused(false);
     setRunning(true);
     setError(null);
     setResultText(null);
 
-    const chess = new Chess();
-    setFen(chess.fen());
+    setFen(new Chess().fen());
     setPgn("");
     setCommentaryFeed([]);
 
-    let plies = 0;
     let prevCpWhite = 0;
     let prevMate: number | null = null;
-    while (!chess.isGameOver() && plies < 140 && !stopRef.current) {
-      while (pausedRef.current && !stopRef.current) {
-        await new Promise((r) => setTimeout(r, 200));
-      }
-      if (stopRef.current) break;
+    let outcome;
+    try {
+      outcome = await runLabBattle({
+        white: whiteModel,
+        black: blackModel,
+        movetimeMs,
+        isStopped: stopped,
+        isPaused: () => pausedRef.current,
+        onMove: ({ chess, move: m, fenBefore, analysis: res, ply: plies }) => {
+          setFen(chess.fen());
+          setPgn(chess.pgn());
 
-      const turnBefore = chess.turn();
-      const fenBefore = chess.fen();
-      const modelId = turnBefore === "w" ? whiteModel : blackModel;
-      try {
-        const res = await getMoveForModel(modelId, fenBefore);
-        if (stopRef.current) break;
-        if (res.status !== "OK" || !res.selectedMoveUci) {
-          setError(`${modelId}: ${res.error || "Model unavailable"}`);
-          setRunning(false);
-          return;
-        }
-        const uci = res.selectedMoveUci;
-        const m = chess.move({
-          from: uci.slice(0, 2),
-          to: uci.slice(2, 4),
-          promotion: uci.length > 4 ? uci[4] : undefined,
-        });
-        if (!m) {
-          setError(`${modelId} produced an invalid move (${uci})`);
-          setRunning(false);
-          return;
-        }
-        plies += 1;
-        const nextFen = chess.fen();
-        setFen(nextFen);
-        setPgn(chess.pgn());
+          // Lab results are already from White's side. A mate score has no centipawns.
+          // A weakened engine misjudges positions, so its own score is not used as evidence.
+          const trusted = parseCompetitor(m.color === "w" ? whiteModel : blackModel)?.skill === undefined;
+          const currMate = chess.isCheckmate()
+            ? m.color === "w" ? 1 : -1
+            : trusted ? (res.mate ?? null) : prevMate;
+          const currCpWhite =
+            (trusted ? res.cp : null) ?? (currMate ? Math.sign(currMate) * 1500 : prevCpWhite);
 
-        // Convert engine eval to White-perspective cp/mate for swing detection
-        const currCpWhite =
-          typeof res.cp === "number" ? (turnBefore === "w" ? res.cp : -res.cp) : prevCpWhite;
-        const currMate =
-          typeof res.mate === "number" ? (turnBefore === "w" ? res.mate : -res.mate) : null;
-
-        if (broadcastEnabled) {
-          const crit = detectCriticalBattleEvent({
-            ply: plies,
-            moveSan: m.san,
-            moveUci: uci,
-            prevCpWhite,
-            currCpWhite,
-            prevMate,
-            currMate,
-            isCheck: m.san.includes("+"),
-            isCheckmate: chess.isCheckmate(),
-            isCapture: Boolean(m.captured),
-            pvSan: res.candidates?.[0]?.pvSan,
-          });
-          if (crit) {
-            const entryId = `bc-${plies}-${Date.now()}`;
-            const pvSummary = crit.pvText ? `PV: ${crit.pvText}` : "";
-            void apiFetch<{
-              ok: boolean;
-              commentary: string;
-              provider: string;
-              cached?: boolean;
-              fallback?: boolean;
-            }>("/api/lab/broadcast-commentary", {
-              method: "POST",
-              body: JSON.stringify({
-                fen: fenBefore,
-                provider: broadcastProvider,
-                playedMoveSan: m.san,
-                eventType: crit.eventType,
-                engineEvalSummary: `Eval: ${crit.evalLabel}${pvSummary ? `, ${pvSummary}` : ""}`,
-                fallbackText: crit.fallbackCommentary,
-              }),
-            })
-              .then((cRes) => {
-                const text = cRes.commentary || crit.fallbackCommentary;
-                setCommentaryFeed((prev) => [
-                  {
-                    id: entryId,
-                    ply: crit.ply,
-                    moveSan: crit.moveSan,
-                    eventType: crit.eventType,
-                    evalLabel: crit.evalLabel,
-                    pvText: crit.pvText,
-                    text,
-                    provider: cRes.provider || "engine",
-                    cached: cRes.cached,
-                    fallback: cRes.fallback,
-                  },
-                  ...prev,
-                ]);
-                speakBroadcastText(text, speechRef.current);
+          if (broadcastEnabled) {
+            const crit = detectCriticalBattleEvent({
+              ply: plies,
+              moveSan: m.san,
+              moveUci: m.lan,
+              prevCpWhite,
+              currCpWhite,
+              prevMate,
+              currMate,
+              isCheck: m.san.includes("+"),
+              isCheckmate: chess.isCheckmate(),
+              isCapture: Boolean(m.captured),
+              pvSan: res.candidates?.[0]?.pvSan,
+            });
+            if (crit) {
+              const entryId = `bc-${plies}-${Date.now()}`;
+              const pvSummary = crit.pvText ? `PV: ${crit.pvText}` : "";
+              void apiFetch<{
+                ok: boolean;
+                commentary: string;
+                provider: string;
+                cached?: boolean;
+                fallback?: boolean;
+              }>("/api/lab/broadcast-commentary", {
+                method: "POST",
+                body: JSON.stringify({
+                  fen: fenBefore,
+                  provider: broadcastProvider,
+                  playedMoveSan: m.san,
+                  eventType: crit.eventType,
+                  engineEvalSummary: `Eval: ${crit.evalLabel}${pvSummary ? `, ${pvSummary}` : ""}`,
+                  fallbackText: crit.fallbackCommentary,
+                }),
               })
-              .catch(() => {
-                setCommentaryFeed((prev) => [
-                  {
-                    id: entryId,
-                    ply: crit.ply,
-                    moveSan: crit.moveSan,
-                    eventType: crit.eventType,
-                    evalLabel: crit.evalLabel,
-                    pvText: crit.pvText,
-                    text: crit.fallbackCommentary,
-                    provider: "engine-deterministic",
-                    fallback: true,
-                  },
-                  ...prev,
-                ]);
-              });
+                .then((cRes) => {
+                  const text = cRes.commentary || crit.fallbackCommentary;
+                  setCommentaryFeed((prev) => [
+                    {
+                      id: entryId,
+                      ply: crit.ply,
+                      moveSan: crit.moveSan,
+                      eventType: crit.eventType,
+                      evalLabel: crit.evalLabel,
+                      pvText: crit.pvText,
+                      text,
+                      provider: cRes.provider || "engine",
+                      cached: cRes.cached,
+                      fallback: cRes.fallback,
+                    },
+                    ...prev,
+                  ]);
+                  speakBroadcastText(text, speechRef.current);
+                })
+                .catch(() => {
+                  setCommentaryFeed((prev) => [
+                    {
+                      id: entryId,
+                      ply: crit.ply,
+                      moveSan: crit.moveSan,
+                      eventType: crit.eventType,
+                      evalLabel: crit.evalLabel,
+                      pvText: crit.pvText,
+                      text: crit.fallbackCommentary,
+                      provider: "engine-deterministic",
+                      fallback: true,
+                    },
+                    ...prev,
+                  ]);
+                });
+            }
           }
-        }
-        prevCpWhite = currCpWhite;
-        prevMate = currMate;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Battle execution error");
-        setRunning(false);
-        return;
-      }
+          prevCpWhite = currCpWhite;
+          prevMate = currMate;
+        },
+      });
+    } catch (err) {
+      if (stopped()) return;
+      setError(err instanceof Error ? err.message : "Battle execution error");
+      setRunning(false);
+      return;
     }
-
+    if (!outcome) return;
     setRunning(false);
-    if (stopRef.current) return;
-
-    const finalResult = chess.isCheckmate()
-      ? chess.turn() === "w"
-        ? "0-1"
-        : "1-0"
-      : "1/2-1/2";
-    const reason = chess.isCheckmate()
-      ? "Checkmate"
-      : chess.isStalemate()
-        ? "Stalemate"
-        : chess.isDraw()
-          ? "Draw"
-          : "Move limit";
-
-    setResultText(`${finalResult} (${reason})`);
+    setResultText(`${outcome.result} (${outcome.reason})`);
 
     await apiFetch("/api/lab/battles", {
       method: "POST",
@@ -256,12 +205,12 @@ export default function ChessLabBattlesPage() {
         whiteModelId: whiteModel,
         blackModelId: blackModel,
         movetimeMs,
-        pgn: chess.pgn(),
-        result: finalResult,
-        resultReason: reason,
+        pgn: outcome.pgn,
+        result: outcome.result,
+        resultReason: outcome.reason,
         mode: "CLIENT_RECORD",
       }),
-    }).catch(() => undefined);
+    }).catch(() => setError("The game finished, but it could not be saved to the leaderboard."));
     loadRecent();
   };
 
@@ -282,7 +231,7 @@ export default function ChessLabBattlesPage() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-black text-white">
               <Swords className="h-4 w-4 text-rose-400" />
-              {whiteModel} (W) vs {blackModel} (B)
+              {competitorLabel(whiteModel)} (W) vs {competitorLabel(blackModel)} (B)
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -321,14 +270,10 @@ export default function ChessLabBattlesPage() {
               <select
                 value={whiteModel}
                 disabled={running}
-                onChange={(e) => setWhiteModel(e.target.value as LabModelId)}
+                onChange={(e) => setWhiteModel(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
               >
-                {BATTLE_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
+                <LabModelOptions ids={LAB_COMPETITORS} health={health} />
               </select>
             </div>
             <div>
@@ -336,14 +281,10 @@ export default function ChessLabBattlesPage() {
               <select
                 value={blackModel}
                 disabled={running}
-                onChange={(e) => setBlackModel(e.target.value as LabModelId)}
+                onChange={(e) => setBlackModel(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
               >
-                {BATTLE_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
+                <LabModelOptions ids={LAB_COMPETITORS} health={health} />
               </select>
             </div>
           </div>
@@ -508,7 +449,7 @@ export default function ChessLabBattlesPage() {
             </button>
           </div>
           <div className="max-h-40 overflow-y-auto font-mono text-xs text-slate-200">
-            {pgn || "Start a battle to record moves."}
+            {pgnMoves(pgn) || "Start a battle to record moves."}
           </div>
         </div>
 
@@ -526,7 +467,7 @@ export default function ChessLabBattlesPage() {
                   className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs"
                 >
                   <span className="font-bold text-white">
-                    {b.whiteModelId} vs {b.blackModelId}
+                    {competitorLabel(b.whiteModelId)} vs {competitorLabel(b.blackModelId)}
                   </span>
                   <span className="font-mono text-amber-300">{b.result}</span>
                 </div>

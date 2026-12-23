@@ -12,6 +12,14 @@ jobs:
   unit-and-typecheck:
     name: Unit Tests & TypeScript Check
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -22,10 +30,14 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @chess7/shared-types build && pnpm --filter @chess7/chess-engine build
-      - run: pnpm --filter @chess7/chess-engine test
-      - run: pnpm --filter @chess7/api typecheck
-      - run: pnpm --filter @chess7/web typecheck
+      - run: pnpm build:api
+      - run: pnpm --filter @chess7/api exec drizzle-kit push --force
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      - run: pnpm typecheck
+      - run: pnpm test
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
   playwright-e2e:
     name: Playwright E2E (Desktop & Mobile)
@@ -41,13 +53,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @chess7/shared-types build && pnpm --filter @chess7/chess-engine build
+      - run: pnpm build:api
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Run Playwright E2E Regression Suite
         env:
           CI: "true"
-          NEXT_PUBLIC_API_URL: http://127.0.0.1:4001
         run: pnpm test:e2e
       - name: Upload Playwright HTML Report & Traces/Screenshots
         if: always()

@@ -107,4 +107,26 @@ describe("AI Debate Arena Multi-Round Orchestrator", () => {
 
     expect(record.finalSummary.bestMoveSan).toBe("c3");
   });
+
+  it("judges moves from the side of the player to move", async () => {
+    // Black to move: -200 (for White) is the better score, and the mate is better still.
+    const fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 2 4";
+    const cand = (uci: string, cp: number | null, mate: number | null = null) => ({ uci, san: uci, cp, mate });
+    const debate = (candidates: ReturnType<typeof cand>[]) =>
+      runAiDebate({
+        fen,
+        modelIds: ["stockfish-wasm", "laya"],
+        analyzeModelsFn: async () => [
+          makeResult({ modelId: "stockfish-wasm", selectedMoveUci: "g8f6" }),
+          makeResult({ modelId: "laya", category: "DECISION_MODEL", selectedMoveUci: "a7a6", cp: null }),
+        ],
+        verifyEngineFn: async () =>
+          makeResult({ modelId: "stockfish-wasm", selectedMoveUci: "g8f6", candidates }),
+      });
+    for (const best of [cand("g8f6", -200), cand("g8f6", null, -3)]) {
+      const [sf, laya] = (await debate([best, cand("a7a6", 50)])).participants;
+      expect(sf!.changedMind).toBe(false);
+      expect(laya!.round2MoveUci).toBe("g8f6");
+    }
+  });
 });

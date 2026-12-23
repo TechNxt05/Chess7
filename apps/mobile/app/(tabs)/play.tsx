@@ -1,124 +1,149 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { useRouter } from "expo-router";
-import type { ChessVariant } from "@chess7/chess-engine";
-import { useMobileAuth } from "../../src/context/AuthContext";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { TIME_CONTROL_PRESETS, VARIANT_META, type ChessVariant } from "@chess7/chess-engine";
 import { apiFetch, buildGameInviteUrl } from "../../src/lib/api";
+import { useMobileIdentity } from "../../src/lib/guest";
 import { getMobileSocket } from "../../src/lib/socket";
 
-const TIME_CONTROLS = [
-  { label: "1+0", base: 60, inc: 0 },
-  { label: "3+2", base: 180, inc: 2 },
-  { label: "5+0", base: 300, inc: 0 },
-  { label: "10+0", base: 600, inc: 0 },
-];
-
-const VARIANTS: ChessVariant[] = ["standard", "chess960", "crazyhouse", "kingofthehill", "threecheck"];
+const VARIANTS = Object.keys(VARIANT_META) as ChessVariant[];
 
 export default function PlayTab() {
   const router = useRouter();
-  const { user, ratings } = useMobileAuth();
-  const [selectedTc, setSelectedTc] = useState(TIME_CONTROLS[1]);
+  const params = useLocalSearchParams<{ tc?: string; room?: string }>();
+  const me = useMobileIdentity();
+  const { ready, playerName, guestId } = me;
+  const [tcId, setTcId] = useState("3+2");
+  const tc = TIME_CONTROL_PRESETS.find((t) => t.id === tcId) ?? TIME_CONTROL_PRESETS[0]!;
   const [variant, setVariant] = useState<ChessVariant>("standard");
   const [searching, setSearching] = useState(false);
   const [joinCode, setJoinCode] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The search we are waiting on, so a reconnect can put us back in the queue. */
+  const queueRef = useRef<Record<string, unknown> | null>(null);
 
   useEffect(() => {
-    let active = true;
-    void (async () => {
-      const sock = await getMobileSocket();
-      const onMatched = (payload: { gameId: string }) => {
-        if (!active) return;
-        setSearching(false);
-        router.push(`/game/${payload.gameId}`);
-      };
-      sock.on("match:found", onMatched);
-      return () => {
-        sock.off("match:found", onMatched);
-      };
-    })();
-    return () => {
-      active = false;
-    };
-  }, [router]);
+    if (params.tc && TIME_CONTROL_PRESETS.some((t) => t.id === params.tc)) setTcId(params.tc);
+  }, [params.tc]);
 
-  const toggleMatchmaking = async () => {
-    const sock = await getMobileSocket();
+  const stopSearching = useCallback(() => {
+    queueRef.current = null;
+    setSearching(false);
+  }, []);
+
+  useEffect(() => {
+    const socket = getMobileSocket();
+    const onFound = (p: { gameId: string }) => {
+      stopSearching();
+      router.push({ pathname: "/game/[id]", params: { id: p.gameId } });
+    };
+    const onQueueError = (p: { error: string }) => {
+      stopSearching();
+      setError(p.error);
+    };
+    const onConnect = () => {
+      if (queueRef.current) socket.emit("queue:join", queueRef.current);
+    };
+    socket.on("match:found", onFound);
+    socket.on("queue:error", onQueueError);
+    socket.on("connect", onConnect);
+    return () => {
+      if (queueRef.current) socket.emit("queue:leave");
+      queueRef.current = null;
+      socket.off("match:found", onFound);
+      socket.off("queue:error", onQueueError);
+      socket.off("connect", onConnect);
+    };
+  }, [router, stopSearching]);
+
+  const settings = {
+    playerName,
+    guestId,
+    variant,
+    baseSeconds: tc.baseSeconds,
+    incrementSeconds: tc.incrementSeconds,
+    isArmageddon: Boolean(tc.isArmageddon),
+  };
+
+  const cancelSearch = () => {
+    if (queueRef.current) getMobileSocket().emit("queue:leave");
+    stopSearching();
+  };
+
+  const toggleMatchmaking = () => {
     if (searching) {
-      sock.emit("queue:leave");
-      setSearching(false);
+      cancelSearch();
       return;
     }
-    setSearching(true);
     setError(null);
-    const blitzRating = ratings.find((r) => r.category === "BLITZ")?.rating ?? 1200;
-    sock.emit("queue:join", {
-      userId: user?.id ?? null,
-      playerName: user?.username || "MobilePlayer",
-      rating: blitzRating,
-      variant,
-      baseSeconds: selectedTc.base,
-      incrementSeconds: selectedTc.inc,
-    });
+    setSearching(true);
+    queueRef.current = settings;
+    const socket = getMobileSocket();
+    // When offline, the connect handler joins the queue as soon as the connection is up.
+    if (socket.connected) socket.emit("queue:join", settings);
   };
 
   const createChallenge = async () => {
-    setCreating(true);
+    setBusy(true);
     setError(null);
+    cancelSearch();
     try {
       const res = await apiFetch<{ gameId: string; inviteCode: string }>("/api/games/challenge", {
         method: "POST",
-        body: JSON.stringify({
-          playerName: user?.username || "MobilePlayer",
-          variant,
-          baseSeconds: selectedTc.base,
-          incrementSeconds: selectedTc.inc,
-          colorPref: "random",
-        }),
+        body: JSON.stringify({ ...settings, colorPref: "random" }),
       });
+      router.push({ pathname: "/game/[id]", params: { id: res.gameId } });
       await Share.share({
         message: `Play Chess7 with me! ${buildGameInviteUrl(res.gameId)} (Code: ${res.inviteCode})`,
-      });
-      router.push(`/game/${res.gameId}`);
+      }).catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create challenge");
     } finally {
-      setCreating(false);
+      setBusy(false);
     }
   };
 
-  const joinByCode = async () => {
-    if (!joinCode.trim()) return;
-    setError(null);
-    try {
-      const res = await apiFetch<{ gameId: string }>("/api/games/join-code", {
-        method: "POST",
-        body: JSON.stringify({
-          inviteCode: joinCode.trim(),
-          playerName: user?.username || "MobilePlayer",
-        }),
-      });
-      router.push(`/game/${res.gameId}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid invite code");
-    }
-  };
+  const joinByCode = useCallback(
+    async (raw: string) => {
+      const code = raw.trim().toUpperCase();
+      if (!code) return;
+      setError(null);
+      try {
+        const res = await apiFetch<{ gameId: string }>("/api/games/join-code", {
+          method: "POST",
+          body: JSON.stringify({ inviteCode: code, playerName, guestId }),
+        });
+        router.push({ pathname: "/game/[id]", params: { id: res.gameId } });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Invalid invite code");
+      }
+    },
+    [playerName, guestId, router]
+  );
+
+  // Invite links from the website look like /play?room=CODE.
+  const openedRoomRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !params.room || openedRoomRef.current === params.room) return;
+    openedRoomRef.current = params.room;
+    void joinByCode(params.room);
+  }, [ready, params.room, joinByCode]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.card}>
         <Text style={styles.title}>Online Matchmaking (App ↔ Web)</Text>
         <View style={styles.chipRow}>
-          {TIME_CONTROLS.map((tc) => (
+          {TIME_CONTROL_PRESETS.map((t) => (
             <TouchableOpacity
-              key={tc.label}
-              style={[styles.chip, selectedTc.label === tc.label && styles.chipActive]}
-              onPress={() => setSelectedTc(tc)}
+              key={t.id}
+              style={[styles.chip, tcId === t.id && styles.chipActive]}
+              disabled={searching}
+              onPress={() => setTcId(t.id)}
             >
-              <Text style={[styles.chipText, selectedTc.label === tc.label && styles.chipTextActive]}>
-                {tc.label}
+              <Text style={[styles.chipText, tcId === t.id && styles.chipTextActive]}>
+                {t.isArmageddon ? "Armageddon" : t.id}
               </Text>
             </TouchableOpacity>
           ))}
@@ -128,18 +153,22 @@ export default function PlayTab() {
             <TouchableOpacity
               key={v}
               style={[styles.chip, variant === v && styles.chipActive]}
+              disabled={searching}
               onPress={() => setVariant(v)}
             >
-              <Text style={[styles.chipText, variant === v && styles.chipTextActive]}>{v}</Text>
+              <Text style={[styles.chipText, variant === v && styles.chipTextActive]}>
+                {VARIANT_META[v].label}
+              </Text>
             </TouchableOpacity>
           ))}
         </View>
         <TouchableOpacity
           style={[styles.primaryBtn, searching && styles.cancelBtn]}
+          disabled={!ready}
           onPress={toggleMatchmaking}
         >
           <Text style={styles.primaryText}>
-            {searching ? "Searching... (Tap to Cancel)" : `Find ${selectedTc.label} Match`}
+            {searching ? "Searching... (Tap to Cancel)" : `Find ${tc.isArmageddon ? "Armageddon" : tc.id} Match`}
           </Text>
         </TouchableOpacity>
       </View>
@@ -149,9 +178,9 @@ export default function PlayTab() {
         <Text style={styles.sub}>
           Shares a universal link that opens in the app if installed, or chess7-one.vercel.app otherwise.
         </Text>
-        <TouchableOpacity style={styles.secondaryFullBtn} onPress={createChallenge} disabled={creating}>
+        <TouchableOpacity style={styles.secondaryFullBtn} onPress={createChallenge} disabled={busy || !ready}>
           <Text style={styles.secondaryText}>
-            {creating ? "Creating..." : "Create & Share Challenge Link"}
+            {busy ? "Creating..." : "Create & Share Challenge Link"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -173,7 +202,7 @@ export default function PlayTab() {
             placeholderTextColor="#64748b"
             style={styles.input}
           />
-          <TouchableOpacity style={styles.secondaryBtn} onPress={joinByCode}>
+          <TouchableOpacity style={styles.secondaryBtn} onPress={() => void joinByCode(joinCode)} disabled={!ready}>
             <Text style={styles.secondaryText}>Join</Text>
           </TouchableOpacity>
         </View>

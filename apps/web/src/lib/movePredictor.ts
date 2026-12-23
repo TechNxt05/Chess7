@@ -77,16 +77,35 @@ function formatExplorerMoves(moves: RawExplorerMove[]): {
   return { totalGames, predictions };
 }
 
-async function fetchExplorer(url: string): Promise<RawExplorerMove[]> {
+/** Databases that need a Lichess login (or are down) are not asked again for a few minutes. */
+const blockedUntil = new Map<string, number>();
+
+async function fetchExplorer(db: "masters" | "lichess" | "player", query: string): Promise<RawExplorerMove[]> {
+  if ((blockedUntil.get(db) ?? 0) > Date.now()) return [];
   try {
-    const res = await fetch(url);
-    if (!res.ok) return [];
+    const res = await fetch(`https://explorer.lichess.ovh/${db}?${query}`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) {
+      const seconds = res.status === 401 || res.status === 403 ? 600 : res.status === 429 ? 60 : 10;
+      blockedUntil.set(db, Date.now() + seconds * 1000);
+      return [];
+    }
     const data = (await res.json()) as { moves?: RawExplorerMove[] };
-    return data.moves ?? [];
+    // The explorer writes castling as "king takes rook".
+    return (data.moves ?? []).map((m) => ({ ...m, uci: CASTLING_UCI[`${m.san}:${m.uci}`] ?? m.uci }));
   } catch {
+    blockedUntil.set(db, Date.now() + 10_000);
     return [];
   }
 }
+
+const CASTLING_UCI: Record<string, string> = Object.fromEntries(
+  ["", "+", "#"].flatMap((suffix) => [
+    [`O-O${suffix}:e1h1`, "e1g1"],
+    [`O-O${suffix}:e8h8`, "e8g8"],
+    [`O-O-O${suffix}:e1a1`, "e1c1"],
+    [`O-O-O${suffix}:e8a8`, "e8c8"],
+  ])
+);
 
 async function predictWithStockfishSoftmax(
   fen: string,
@@ -238,66 +257,64 @@ export async function predictNextMoves(
   }
 ): Promise<MovePredictionResult> {
   const player = options.playerUsername?.trim();
+  const position = `fen=${encodeURIComponent(fen)}`;
+  const note = player ? ` — no public history found for ${player}` : "";
 
   // 0. Optional Specific Player Repertoire Lookup
   if (player) {
-    const pMoves = await fetchExplorer(
-      `https://explorer.lichess.ovh/player?player=${encodeURIComponent(player)}&fen=${encodeURIComponent(fen)}`
+    const parsed = formatExplorerMoves(
+      await fetchExplorer("player", `player=${encodeURIComponent(player)}&color=${fen.split(" ")[1] === "b" ? "black" : "white"}&${position}`)
     );
-    const parsed = formatExplorerMoves(pMoves);
     if (parsed.totalGames >= 1) {
       return {
         fen,
         source: "PLAYER_DB",
         sourceLabel: `${player} History (${parsed.totalGames.toLocaleString()} gms)`,
-        totalGames: parsed.totalGames,
-        predictions: parsed.predictions,
+        ...parsed,
       };
     }
   }
 
   // 1A. Lichess Masters Database (OTB GM games)
-  const masterMoves = await fetchExplorer(
-    `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}`
-  );
-  const masterParsed = formatExplorerMoves(masterMoves);
-  if (masterParsed.totalGames >= (options.tier === "GM_2500" ? 3 : 10)) {
+  const fromMasters = async (minGames: number): Promise<MovePredictionResult | null> => {
+    const parsed = formatExplorerMoves(await fetchExplorer("masters", position));
+    if (parsed.totalGames < minGames) return null;
     return {
       fen,
       source: "MASTERS_DB",
-      sourceLabel: `Masters DB (${masterParsed.totalGames.toLocaleString()} gms)`,
-      totalGames: masterParsed.totalGames,
-      predictions: masterParsed.predictions,
+      sourceLabel: `Masters DB (${parsed.totalGames.toLocaleString()} gms)${note}`,
+      ...parsed,
     };
-  }
-
+  };
   // 1B. Lichess Rated Games Database (Rating-filtered human games)
-  const ratingsParam =
-    options.tier === "GM_2500"
-      ? "2200,2500"
-      : options.tier === "EXPERT_2000"
-        ? "1800,2000"
-        : "1200,1400,1600";
-  const lichessMoves = await fetchExplorer(
-    `https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fen)}&ratings=${ratingsParam}&speeds=blitz,rapid,classical`
-  );
-  const lichessParsed = formatExplorerMoves(lichessMoves);
-  if (lichessParsed.totalGames >= 5) {
+  const fromRated = async (): Promise<MovePredictionResult | null> => {
+    const ratings =
+      options.tier === "GM_2500" ? "2200,2500" : options.tier === "EXPERT_2000" ? "1800,2000" : "1200,1400,1600";
+    const parsed = formatExplorerMoves(
+      await fetchExplorer("lichess", `${position}&ratings=${ratings}&speeds=blitz,rapid,classical`)
+    );
+    if (parsed.totalGames < 5) return null;
     return {
       fen,
       source: "LICHESS_DB",
-      sourceLabel: `Lichess DB (${lichessParsed.totalGames.toLocaleString()} gms)`,
-      totalGames: lichessParsed.totalGames,
-      predictions: lichessParsed.predictions,
+      sourceLabel: `Lichess DB (${parsed.totalGames.toLocaleString()} gms)${note}`,
+      ...parsed,
     };
-  }
+  };
+  // Below master level, games between players of that rating come first.
+  const found =
+    options.tier === "GM_2500"
+      ? ((await fromMasters(3)) ?? (await fromRated()))
+      : ((await fromRated()) ?? (await fromMasters(10)));
+  if (found) return found;
 
   // 2. Syzygy 7-Piece Endgame Tablebase
   const pieceCount = (fen.split(" ")[0] ?? "").replace(/[^pnbrqkPNBRQK]/g, "").length;
   if (pieceCount <= 7) {
     try {
       const res = await fetch(
-        `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`
+        `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`,
+        { signal: AbortSignal.timeout(4000) }
       );
       if (res.ok) {
         const tb = (await res.json()) as {
@@ -343,5 +360,6 @@ export async function predictNextMoves(
   }
 
   // 3. Full-Match Fallback: Stockfish 19 MultiPV Softmax Human Probability Model
-  return predictWithStockfishSoftmax(fen, options.tier);
+  const predicted = await predictWithStockfishSoftmax(fen, options.tier);
+  return { ...predicted, sourceLabel: predicted.sourceLabel + note };
 }

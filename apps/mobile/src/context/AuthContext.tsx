@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { apiFetch, getStoredToken, setStoredToken } from "../lib/api";
+import { ApiError, apiFetch, getStoredToken, setStoredToken } from "../lib/api";
 import { reconnectMobileSocketWithAuth } from "../lib/socket";
 
 export interface MobileUser {
@@ -84,9 +84,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setPreferredSound(res.user.preferredSound);
         await AsyncStorage.setItem("chess7_sound", res.user.preferredSound);
       }
-    } catch {
-      await setStoredToken(null);
-      setUser(null);
+    } catch (err) {
+      // Only a rejected token ends the session. Being offline, or the server waking up, must not.
+      if (err instanceof ApiError && err.status === 401) {
+        await setStoredToken(null);
+        setUser(null);
+        reconnectMobileSocketWithAuth();
+      }
     } finally {
       setLoading(false);
     }
@@ -112,7 +116,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ usernameOrEmail, password }),
     });
     await setStoredToken(res.token);
-    await reconnectMobileSocketWithAuth();
+    setUser(res.user);
+    reconnectMobileSocketWithAuth();
     await refresh();
   };
 
@@ -122,7 +127,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ username, email, password }),
     });
     await setStoredToken(res.token);
-    await reconnectMobileSocketWithAuth();
+    setUser(res.user);
+    reconnectMobileSocketWithAuth();
     await refresh();
   };
 
@@ -131,7 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setRatings([]);
     setPendingFriendCount(0);
-    await reconnectMobileSocketWithAuth();
+    reconnectMobileSocketWithAuth();
   };
 
   const updatePreferences = async (prefs: {

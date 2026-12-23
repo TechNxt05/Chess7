@@ -1,110 +1,179 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
+import { VARIANT_META, type ChessVariant } from "@chess7/chess-engine";
 import { useMobileAuth } from "../src/context/AuthContext";
 import { apiFetch } from "../src/lib/api";
+import { getMobileSocket } from "../src/lib/socket";
 
-interface TournamentRow {
+interface Tournament {
   id: string;
   name: string;
   format: string;
-  variant: string;
-  timeControl: string;
+  variant: ChessVariant;
+  baseSeconds: number;
+  incrementSeconds: number;
+  rounds: number;
+  round: number;
   status: string;
-  playerCount?: number;
+  createdBy: string | null;
+  players: Array<{ name: string; userId: string | null; score: number }>;
+  games: Array<{ round: number; gameId: string | null; white: string; black: string | null; result: string | null }>;
 }
 
 export default function MobileTournamentsScreen() {
+  const router = useRouter();
   const { user } = useMobileAuth();
-  const [tournaments, setTournaments] = useState<TournamentRow[]>([]);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await apiFetch<{ tournaments: TournamentRow[] }>("/api/tournaments");
+      const res = await apiFetch<{ tournaments: Tournament[] }>("/api/tournaments");
       setTournaments(res.tournaments ?? []);
-    } catch {
-      // ignore
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Could not load tournaments");
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const socket = getMobileSocket();
+    const watch = () => {
+      socket.emit("tournaments:watch");
+      void load();
+    };
+    const onUpdate = ({ tournament }: { tournament: Tournament }) =>
+      setTournaments((prev) =>
+        prev.some((t) => t.id === tournament.id)
+          ? prev.map((t) => (t.id === tournament.id ? tournament : t))
+          : [tournament, ...prev]
+      );
+    socket.on("connect", watch);
+    socket.on("tournament:update", onUpdate);
+    if (socket.connected) watch();
+    else void load();
+    return () => {
+      socket.emit("tournaments:unwatch");
+      socket.off("connect", watch);
+      socket.off("tournament:update", onUpdate);
+    };
   }, [load]);
 
-  const handleCreate = async () => {
-    if (!newName.trim()) return;
+  const act = async (path: string, done: string, body?: Record<string, unknown>) => {
+    if (busy) return false;
+    setBusy(true);
     setStatusMsg(null);
     try {
-      await apiFetch("/api/tournaments", {
-        method: "POST",
-        body: JSON.stringify({
-          name: newName.trim(),
-          format: "ARENA",
-          variant: "standard",
-          timeControl: "3+2",
-        }),
-      });
-      setNewName("");
-      setStatusMsg("Tournament created!");
+      await apiFetch(path, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
+      setStatusMsg(done);
       void load();
+      return true;
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Could not create tournament");
+      setStatusMsg(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      return false;
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleJoin = async (id: string) => {
-    setStatusMsg(null);
-    try {
-      await apiFetch(`/api/tournaments/${encodeURIComponent(id)}/join`, {
-        method: "POST",
-        body: JSON.stringify({ username: user?.username ?? "Guest" }),
-      });
-      setStatusMsg("Joined tournament!");
-      void load();
-    } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Could not join");
-    }
+  const create = async () => {
+    if (!newName.trim()) return;
+    const ok = await act("/api/tournaments", "Tournament created!", {
+      name: newName.trim(),
+      format: "SWISS",
+      variant: "standard",
+      baseSeconds: 180,
+      incrementSeconds: 2,
+      rounds: 5,
+    });
+    if (ok) setNewName("");
   };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Arena &amp; Swiss Tournaments</Text>
+      <Text style={styles.title}>Tournaments</Text>
 
-      <View style={styles.createBox}>
-        <TextInput
-          value={newName}
-          onChangeText={setNewName}
-          placeholder="New 3+2 Arena name..."
-          placeholderTextColor="#64748b"
-          style={styles.input}
-        />
-        <TouchableOpacity style={styles.btnPrim} onPress={() => void handleCreate()}>
-          <Text style={styles.btnPrimText}>Create</Text>
-        </TouchableOpacity>
-      </View>
+      {user ? (
+        <View style={styles.createBox}>
+          <TextInput
+            value={newName}
+            onChangeText={setNewName}
+            placeholder="New 3+2 Swiss name..."
+            placeholderTextColor="#64748b"
+            style={styles.input}
+          />
+          <TouchableOpacity style={styles.btnPrim} onPress={() => void create()} disabled={busy}>
+            <Text style={styles.btnPrimText}>Create</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <Text style={styles.sub}>Sign in from the Profile tab to host or join a tournament.</Text>
+      )}
 
       {statusMsg && <Text style={styles.msg}>{statusMsg}</Text>}
+      {tournaments.length === 0 && <Text style={styles.sub}>No tournaments right now.</Text>}
 
-      {tournaments.length === 0 ? (
-        <Text style={styles.sub}>No active tournaments right now. Create one above!</Text>
-      ) : (
-        tournaments.map((t) => (
+      {tournaments.map((t) => {
+        const joined = Boolean(user && t.players.some((p) => p.userId === user.id));
+        const isHost = Boolean(user && (t.createdBy ? t.createdBy === user.id : joined));
+        const path = `/api/tournaments/${encodeURIComponent(t.id)}`;
+        return (
           <View key={t.id} style={styles.card}>
             <View style={styles.rowBetween}>
               <Text style={styles.tName}>{t.name}</Text>
-              <Text style={styles.badge}>{t.status}</Text>
+              <Text style={styles.badge}>
+                {t.status === "LIVE" ? `Round ${t.round}/${t.rounds}` : t.status}
+              </Text>
             </View>
             <Text style={styles.sub}>
-              {t.format} • {t.variant} • {t.timeControl}
-              {typeof t.playerCount === "number" ? ` • ${t.playerCount} players` : ""}
+              {t.format} • {VARIANT_META[t.variant]?.label ?? t.variant} • {Math.round(t.baseSeconds / 60)}+
+              {t.incrementSeconds} • {t.players.length} players
             </Text>
-            <TouchableOpacity style={styles.btnJoin} onPress={() => void handleJoin(t.id)}>
-              <Text style={styles.btnJoinText}>Join Tournament</Text>
-            </TouchableOpacity>
+            {t.players.slice(0, 5).map((p, i) => (
+              <Text key={`${p.name}-${i}`} style={styles.sub}>
+                {i + 1}. {p.name} — {p.score}
+              </Text>
+            ))}
+            {t.status === "LIVE" &&
+              t.games
+                .filter((g) => g.round === t.round && g.gameId)
+                .map((g) => (
+                  <TouchableOpacity
+                    key={g.gameId}
+                    onPress={() => router.push({ pathname: "/game/[id]", params: { id: g.gameId! } })}
+                  >
+                    <Text style={styles.badge}>
+                      {g.white} vs {g.black ?? "bye"} {g.result ?? "• playing"}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+            {t.status === "UPCOMING" && user && (
+              <TouchableOpacity
+                style={styles.btnJoin}
+                disabled={busy}
+                onPress={() =>
+                  void act(`${path}/${joined ? "leave" : "join"}`, joined ? "You left the tournament." : "Joined!")
+                }
+              >
+                <Text style={styles.btnJoinText}>{joined ? "Leave" : "Join Tournament"}</Text>
+              </TouchableOpacity>
+            )}
+            {t.status === "UPCOMING" && isHost && (
+              <TouchableOpacity
+                style={styles.btnJoin}
+                disabled={busy || t.players.length < 2}
+                onPress={() => void act(`${path}/start`, "Tournament started!")}
+              >
+                <Text style={styles.btnJoinText}>
+                  {t.players.length < 2 ? "Needs 2 players to start" : "Start Tournament"}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
-        ))
-      )}
+        );
+      })}
     </ScrollView>
   );
 }

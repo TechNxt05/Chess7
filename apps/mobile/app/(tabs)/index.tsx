@@ -3,6 +3,7 @@ import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { useRouter } from "expo-router";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch } from "../../src/lib/api";
+import { useMobileIdentity } from "../../src/lib/guest";
 
 const QUICK_CONTROLS = [
   { tc: "1+0", label: "Bullet" },
@@ -19,6 +20,7 @@ const QUICK_CONTROLS = [
 export default function HomeTab() {
   const router = useRouter();
   const { user } = useMobileAuth();
+  const { ready, guestId } = useMobileIdentity();
   const [activeGame, setActiveGame] = useState<{
     id: string;
     whiteName: string;
@@ -28,10 +30,7 @@ export default function HomeTab() {
   const autoOpenedGameRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!user) {
-      setActiveGame(null);
-      return;
-    }
+    if (!ready) return;
     let cancelled = false;
     void apiFetch<{
       activeGame: {
@@ -40,7 +39,7 @@ export default function HomeTab() {
         blackName: string;
         variant: string;
       } | null;
-    }>("/api/games/active")
+    }>(`/api/games/active${guestId ? `?guestId=${encodeURIComponent(guestId)}` : ""}`)
       .then((res) => {
         if (cancelled) return;
         setActiveGame(res.activeGame);
@@ -53,7 +52,7 @@ export default function HomeTab() {
     return () => {
       cancelled = true;
     };
-  }, [user, router]);
+  }, [ready, guestId, user?.id, router]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -91,7 +90,7 @@ export default function HomeTab() {
             <TouchableOpacity
               key={item.tc}
               style={styles.tile}
-              onPress={() => router.push("/play")}
+              onPress={() => router.push({ pathname: "/play", params: { tc: item.tc } })}
             >
               <Text style={styles.tileTc}>{item.tc}</Text>
               <Text style={styles.tileLabel}>{item.label}</Text>

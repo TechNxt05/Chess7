@@ -87,4 +87,10 @@ describe("Hypothetical Studio Fairy Pieces (Amazon, Archbishop, Chancellor)", ()
     expect(canUseStockfish8x8(s8)).toBe(false);
     expect(generateLegalCustomMoves(s8).length).toBeGreaterThan(15);
   });
+
+  it("keeps armies that Stockfish cannot load on the built-in engine", () => {
+    const usable = (id: string) => canUseStockfish8x8(HYPOTHETICAL_PRESETS.find((x) => x.id === id)!.build());
+    expect(usable("4q-vs-20p")).toBe(false);
+    expect(HYPOTHETICAL_PRESETS.filter((x) => usable(x.id)).length).toBeGreaterThan(0);
+  });
 });

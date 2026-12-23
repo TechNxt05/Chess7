@@ -44,7 +44,7 @@ const ENDGAME_LESSONS: EndgameLesson[] = [
     id: "q-vs-p",
     title: "Queen vs 7th-Rank Pawn",
     goal: "WIN",
-    fen: "3k4/2p5/8/8/8/8/4Q3/4K3 w - - 0 1",
+    fen: "6Q1/8/8/8/8/4K3/3p4/3k4 w - - 0 1",
     side: "w",
     tip: "Give checks to force the enemy king in front of the pawn, then bring your king closer.",
   },
@@ -69,54 +69,59 @@ export default function MobileEndgamesScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    let reply: ReturnType<typeof setTimeout> | undefined;
+    const playReply = (uci: string) => {
+      reply = setTimeout(() => {
+        try {
+          const next = new Chess(fen);
+          const mv = next.move({
+            from: uci.slice(0, 2),
+            to: uci.slice(2, 4),
+            promotion: uci[4],
+          });
+          setFen(next.fen());
+          setLastMove([mv.from, mv.to]);
+          triggerMobileFeedback("move");
+        } catch {
+          // the position changed meanwhile
+        }
+      }, 350);
+    };
+    const replyOffline = () => {
+      const mv = pickOfflineBotMove(fen, "MASTER");
+      if (mv) playReply(`${mv.from}${mv.to}${mv.promotion ?? ""}`);
+    };
+    const theirTurn = !chess.isGameOver() && chess.turn() !== lesson.side;
     const pieceCount = fen.split(" ")[0].replace(/[^pnbrqkPNBRQK]/g, "").length;
     if (pieceCount > 7) {
       setTbStatus("Outside 7-piece Syzygy coverage (using tactical search)");
-      return;
+      if (theirTurn) replyOffline();
+      return () => clearTimeout(reply);
     }
 
     fetch(`https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { category?: string; moves?: Array<{ uci: string; san: string }> } | null) => {
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        if (!data) {
+          setTbStatus("Tablebase unavailable, using tactical search");
+          if (theirTurn) replyOffline();
+          return;
+        }
         const best = data.moves?.[0];
         setTbStatus(
           `Syzygy: ${data.category ?? "unknown"}${best ? ` • Best: ${best.san}` : ""}`
         );
 
-        if (!chess.isGameOver() && chess.turn() !== lesson.side && best) {
-          setTimeout(() => {
-            if (cancelled) return;
-            try {
-              const next = new Chess(fen);
-              const mv = next.move({
-                from: best.uci.slice(0, 2),
-                to: best.uci.slice(2, 4),
-                promotion: best.uci[4] ?? "q",
-              });
-              setFen(next.fen());
-              setLastMove([mv.from, mv.to]);
-              triggerMobileFeedback("move");
-            } catch {
-              // fallback
-            }
-          }, 350);
-        }
+        if (theirTurn && best) playReply(best.uci);
       })
       .catch(() => {
-        if (!cancelled && !chess.isGameOver() && chess.turn() !== lesson.side) {
-          const mv = pickOfflineBotMove(fen, "MASTER");
-          if (mv) {
-            const next = new Chess(fen);
-            const applied = next.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
-            setFen(next.fen());
-            setLastMove([applied.from, applied.to]);
-          }
-        }
+        if (!cancelled && theirTurn) replyOffline();
       });
 
     return () => {
       cancelled = true;
+      clearTimeout(reply);
     };
   }, [fen, chess, lesson.side]);
 

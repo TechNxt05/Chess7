@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { reconnectChess7SocketWithAuth } from "@/lib/socket";
 
 export interface Chess7User {
@@ -65,8 +65,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setRatings(res.ratings ?? []);
       setPendingFriendCount(res.pendingFriendCount ?? 0);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid token") || msg.includes("401")) {
+      // Only a real "not signed in" answer ends the session; a server hiccup must not.
+      if (err instanceof ApiError && err.status === 401) {
         localStorage.removeItem("chess7_token");
         setUser(null);
         setRatings([]);

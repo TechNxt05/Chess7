@@ -1,11 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Brain, Hand, Hash, Swords, Users } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
-import { apiFetch } from "@/lib/api";
-import { getChess7Socket } from "@/lib/socket";
+import { useTeamLobby } from "@/lib/useTeamPlay";
 import type { HandBrainSeatKey } from "@chess7/chess-engine";
 
 const TIME_CONTROLS = [
@@ -17,7 +15,6 @@ const TIME_CONTROLS = [
 ];
 
 export default function HandBrainLobbyPage() {
-  const router = useRouter();
   const { user, ratings } = useAuth();
   const [guestName, setGuestName] = useState("Player 7");
   const [tcIdx, setTcIdx] = useState(3); // 5+3
@@ -26,118 +23,31 @@ export default function HandBrainLobbyPage() {
   const [variant, setVariant] = useState<"standard" | "chess960">("standard");
   const [lowTimeAutoHand, setLowTimeAutoHand] = useState(true);
   const [joinCode, setJoinCode] = useState("");
-  const [queuing, setQueuing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const lobby = useTeamLobby("hb", "hand-brain");
+  const { queuing, error } = lobby;
 
   const playerRating =
     ratings.find((r) => r.category === "BLITZ")?.rating ??
     ratings[0]?.rating ??
     1200;
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("chess7_guest_name");
-      if (saved) setGuestName(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
+  useEffect(() => setGuestName(lobby.playerName), [lobby.playerName]);
 
-  useEffect(() => {
-    const socket = getChess7Socket();
-    const onMatched = (payload: { roomId: string }) => {
-      setQueuing(false);
-      router.push(`/hand-brain/${payload.roomId}`);
-    };
-    socket.on("hb:matched", onMatched);
-    return () => {
-      socket.off("hb:matched", onMatched);
-    };
-  }, [router]);
-
-  const getPlayerId = () => {
-    if (user?.id) return user.id;
-    try {
-      let gid = localStorage.getItem("chess7_guest_id");
-      if (!gid) {
-        gid = `guest_${Math.random().toString(36).slice(2, 10)}`;
-        localStorage.setItem("chess7_guest_id", gid);
-      }
-      localStorage.setItem("chess7_guest_name", guestName.trim() || "Player 7");
-      return gid;
-    } catch {
-      return `guest_${Math.random().toString(36).slice(2, 10)}`;
-    }
+  const tc = TIME_CONTROLS[tcIdx]!;
+  const timeControl = { baseSeconds: tc.base, incrementSeconds: tc.inc };
+  const handleCreateFriendlyRoom = () =>
+    lobby.createRoom(guestName, {
+      ...timeControl,
+      lowTimeAutoHand,
+      variant,
+      preferredSeat,
+    });
+  const handleJoinCode = () => {
+    if (joinCode.trim()) void lobby.joinCode(guestName, joinCode);
   };
-
-  const handleCreateFriendlyRoom = async () => {
-    setError(null);
-    const tc = TIME_CONTROLS[tcIdx];
-    try {
-      const pid = getPlayerId();
-      const res = await apiFetch<{ room: { id: string } }>("/api/hand-brain/rooms", {
-        method: "POST",
-        body: JSON.stringify({
-          baseSeconds: tc.base,
-          incrementSeconds: tc.inc,
-          lowTimeAutoHand,
-          variant,
-          playerId: pid,
-          playerName: user?.username || guestName.trim() || "Player 7",
-          rating: playerRating,
-          preferredSeat,
-        }),
-      });
-      router.push(`/hand-brain/${res.room.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create room.");
-    }
-  };
-
-  const handleJoinCode = async () => {
-    if (!joinCode.trim()) return;
-    setError(null);
-    try {
-      const res = await apiFetch<{ roomId: string }>("/api/hand-brain/join-code", {
-        method: "POST",
-        body: JSON.stringify({ code: joinCode.trim().toUpperCase() }),
-      });
-      router.push(`/hand-brain/${res.roomId}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Room code not found.");
-    }
-  };
-
-  const handleJoinQueue = async () => {
-    setError(null);
-    setQueuing(true);
-    const tc = TIME_CONTROLS[tcIdx];
-    try {
-      const socket = getChess7Socket();
-      const pid = getPlayerId();
-      const res = await apiFetch<{ matched: boolean; roomId?: string }>(
-        "/api/hand-brain/queue",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            playerId: pid,
-            playerName: user?.username || guestName.trim() || "Player 7",
-            rating: playerRating,
-            preferredRole,
-            baseSeconds: tc.base,
-            incrementSeconds: tc.inc,
-            socketId: socket.id,
-          }),
-        }
-      );
-      if (res.matched && res.roomId) {
-        setQueuing(false);
-        router.push(`/hand-brain/${res.roomId}`);
-      }
-    } catch (err) {
-      setQueuing(false);
-      setError(err instanceof Error ? err.message : "Could not join queue.");
-    }
+  const handleQueue = () => {
+    if (queuing) lobby.leaveQueue();
+    else lobby.joinQueue(guestName, { preferredRole, ...timeControl });
   };
 
   return (
@@ -269,8 +179,9 @@ export default function HandBrainLobbyPage() {
 
           <button
             type="button"
+            disabled={!lobby.ready || lobby.busy}
             onClick={() => void handleCreateFriendlyRoom()}
-            className="w-full rounded-2xl bg-amber-400 py-3 text-sm font-black text-slate-950 hover:bg-amber-300"
+            className="disabled:opacity-60 w-full rounded-2xl bg-amber-400 py-3 text-sm font-black text-slate-950 hover:bg-amber-300"
           >
             Create Friendly Room →
           </button>
@@ -284,7 +195,7 @@ export default function HandBrainLobbyPage() {
             />
             <button
               type="button"
-              onClick={() => void handleJoinCode()}
+              onClick={handleJoinCode}
               className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
             >
               <Hash className="h-3.5 w-3.5" /> Join
@@ -346,11 +257,11 @@ export default function HandBrainLobbyPage() {
 
           <button
             type="button"
-            disabled={queuing}
-            onClick={() => void handleJoinQueue()}
+            disabled={!lobby.ready}
+            onClick={handleQueue}
             className="w-full rounded-2xl bg-cyan-400 py-3 text-sm font-black text-slate-950 hover:bg-cyan-300 disabled:opacity-60"
           >
-            {queuing ? "Waiting for 4 Balanced Players..." : "Find 2v2 Match →"}
+            {queuing ? "Waiting for 4 Balanced Players... (Cancel)" : "Find 2v2 Match →"}
           </button>
 
           <div className="rounded-2xl border border-white/10 bg-slate-950/50 p-3 text-xs text-slate-400">

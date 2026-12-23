@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  competitorLabel,
   computePercentile,
   estimateEloWithCI,
   generateRoundRobinPairings,
+  parseCompetitor,
   toCsv,
 } from "./index.js";
 
@@ -35,5 +37,14 @@ describe("Benchmarking & Tournament Utilities", () => {
     const csv = toCsv([{ model: "laya", latencyMs: 42 }]);
     expect(csv).toContain("model,latencyMs");
     expect(csv).toContain("laya,42");
+  });
+
+  it("reads competitor ids with an optional browser skill level", () => {
+    expect(parseCompetitor("lc0")).toEqual({ modelId: "lc0" });
+    expect(parseCompetitor("stockfish-wasm:5")).toEqual({ modelId: "stockfish-wasm", skill: 5 });
+    for (const bad of ["stockfish-wasm:21", "lc0:3", "gemini", "toString", "", null]) {
+      expect(parseCompetitor(bad)).toBeNull();
+    }
+    expect(competitorLabel("stockfish-wasm:5")).toBe("Stockfish 19 (Skill 5)");
   });
 });

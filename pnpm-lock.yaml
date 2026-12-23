@@ -66,12 +66,18 @@ importers:
       drizzle-kit:
         specifier: ^0.30.1
         version: 0.30.6
+      socket.io-client:
+        specifier: ^4.8.1
+        version: 4.8.4
       tsx:
         specifier: ^4.19.2
         version: 4.23.16
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.20.8)(lightningcss@1.33.0)(terser@5.51.4)
 
   apps/engine-worker:
     dependencies:
@@ -234,6 +240,9 @@ importers:
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.20.8)(lightningcss@1.33.0)(terser@5.51.4)
 
   packages/ai-orchestrator:
     dependencies:

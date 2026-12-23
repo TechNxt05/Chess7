@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import type { LabModelAnalysisResult } from "@chess7/shared-types";
 import { Chess } from "chess.js";
 import {
   computeGamePhase,
@@ -11,6 +12,8 @@ import {
 import { Loader2, MessageSquare, Microscope, RotateCcw } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { apiFetch } from "@/lib/api";
+import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
+import { predictNextMoves, type MovePredictionResult } from "@/lib/movePredictor";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -22,6 +25,47 @@ export default function ChessLabExplorerPage() {
   const [coachAnswer, setCoachAnswer] = useState<string | null>(null);
   const [coachError, setCoachError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [fenInput, setFenInput] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [engine, setEngine] = useState<LabModelAnalysisResult | null>(null);
+  const [popular, setPopular] = useState<MovePredictionResult | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setEngine(null);
+    setPopular(null);
+    const timer = setTimeout(() => {
+      void runBrowserStockfishLab({ fen, movetimeMs: 700, multiPv: 3 }).then((res) => active && setEngine(res));
+      void predictNextMoves(fen, { tier: "GM_2500" }).then((res) => active && setPopular(res));
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [fen]);
+
+  /** Accepts a FEN or a PGN. */
+  const loadPosition = () => {
+    const text = fenInput.trim();
+    const c = new Chess();
+    try {
+      try {
+        c.load(text);
+      } catch {
+        c.loadPgn(text);
+        if (c.history().length === 0) throw new Error("empty");
+      }
+      setPgn(c.pgn());
+      setFen(c.fen());
+      setCoachAnswer(null);
+      setLoadError(null);
+    } catch {
+      setLoadError("This is not a valid FEN or PGN.");
+    }
+  };
+
+  const evalText = (c: { cp?: number | null; mate?: number | null }) =>
+    c.mate != null ? `M${c.mate}` : c.cp != null ? `${c.cp >= 0 ? "+" : ""}${(c.cp / 100).toFixed(2)}` : "—";
 
   const chess = useMemo(() => {
     const c = new Chess();
@@ -64,7 +108,7 @@ export default function ChessLabExplorerPage() {
           fen,
           provider,
           question,
-          engineEvalSummary: `Opening: ${opening?.name ?? "Custom"}, Phase: ${phase}${endgame ? `, Endgame: ${endgame}` : ""}`,
+          engineEvalSummary: `Opening: ${opening?.name ?? "Custom"}, Phase: ${phase}${endgame ? `, Endgame: ${endgame}` : ""}${engine?.candidates[0] ? `, Stockfish: ${engine.candidates.map((c) => `${c.san} (${evalText(c)})`).join(", ")}` : ""}`,
         }),
       });
       if (!res.ok) {
@@ -108,6 +152,24 @@ export default function ChessLabExplorerPage() {
             onMove={onMove}
             premovable={false}
           />
+          <div className="mt-3 flex gap-2">
+            <input
+              value={fenInput}
+              onChange={(e) => setFenInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && loadPosition()}
+              placeholder="Paste a FEN or PGN..."
+              className="min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs text-white"
+            />
+            <button
+              type="button"
+              onClick={loadPosition}
+              disabled={!fenInput.trim()}
+              className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-50"
+            >
+              Load
+            </button>
+          </div>
+          {loadError && <div className="mt-2 text-xs text-rose-300">{loadError}</div>}
         </div>
       </div>
 
@@ -121,6 +183,46 @@ export default function ChessLabExplorerPage() {
             <div className="text-[10px] font-bold uppercase text-slate-400">Opening / Endgame</div>
             <div className="mt-1 text-sm font-black text-amber-300">
               {endgame ?? (opening ? `${opening.eco} ${opening.name}` : "Custom / Middlegame")}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs">
+            <div className="text-[10px] font-bold uppercase text-slate-400">Stockfish 19 top moves</div>
+            <div className="mt-2 space-y-1">
+              {engine === null ? (
+                <span className="text-slate-400">Analyzing...</span>
+              ) : engine.candidates.length === 0 ? (
+                <span className="text-slate-400">{engine.error ?? "The game is over."}</span>
+              ) : (
+                engine.candidates.map((c) => (
+                  <div key={c.uci} className="flex gap-2">
+                    <b className="w-12 text-amber-300">{c.san}</b>
+                    <span className="w-12 font-mono text-white">{evalText(c)}</span>
+                    <span className="truncate font-mono text-slate-400">{c.pvSan?.slice(1, 6).join(" ")}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs">
+            <div className="text-[10px] font-bold uppercase text-slate-400">
+              Likely next moves{popular ? ` • ${popular.sourceLabel}` : ""}
+            </div>
+            <div className="mt-2 space-y-1">
+              {popular === null ? (
+                <span className="text-slate-400">Loading...</span>
+              ) : popular.predictions.length === 0 ? (
+                <span className="text-slate-400">No moves to show.</span>
+              ) : (
+                popular.predictions.map((m) => (
+                  <div key={m.uci} className="flex justify-between">
+                    <b className="text-amber-300">{m.san}</b>
+                    <span className="font-mono text-white">{m.probability.toFixed(1)}%</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

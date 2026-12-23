@@ -32,6 +32,8 @@ interface KeyMomentsCoachProps {
   onNavigateToPly: (ply: number) => void;
   onStartRetry: (moment: KeyMoment | null) => void;
   onLoadTrainingItem: (item: TrainingMistakeItem) => void;
+  /** Saved mistake being practised on the board, if any. */
+  activeTrainingId?: string | null;
 }
 
 const CATEGORY_BADGE: Record<KeyMomentCategory, { label: string; cls: string }> = {
@@ -50,6 +52,7 @@ export function KeyMomentsCoach({
   onNavigateToPly,
   onStartRetry,
   onLoadTrainingItem,
+  activeTrainingId = null,
 }: KeyMomentsCoachProps) {
   const [view, setView] = useState<"MOMENTS" | "TRAINING">("MOMENTS");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -208,9 +211,10 @@ export function KeyMomentsCoach({
                     </button>
                   </div>
 
-                  <p className="text-[11px] leading-relaxed text-slate-200">
-                    {activeMoment.explanation}
-                  </p>
+                  {/* The explanation names the best move, so it waits until the player has found it. */}
+                  {(activeRetryMoment?.id !== activeMoment.id || retryFeedback?.correct) && (
+                    <p className="text-[11px] leading-relaxed text-slate-200">{activeMoment.explanation}</p>
+                  )}
 
                   {activeRetryMoment?.id === activeMoment.id ? (
                     <div className="space-y-2 rounded-xl bg-cyan-500/10 p-2.5">
@@ -268,6 +272,32 @@ export function KeyMomentsCoach({
         </>
       ) : (
         <div className="space-y-2">
+          {activeTrainingId && activeRetryMoment && (
+            <div className="space-y-2 rounded-xl bg-cyan-500/10 p-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-cyan-200">
+                <span>
+                  <Sparkles className="mr-1 inline h-3.5 w-3.5" />
+                  Practice: play the best move for {activeRetryMoment.color === "w" ? "White" : "Black"} on the board!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onStartRetry(null)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[10px] text-white"
+                >
+                  <RotateCcw className="h-3 w-3" /> Exit Practice
+                </button>
+              </div>
+              {retryFeedback && (
+                <div
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                    retryFeedback.correct ? "bg-emerald-500/20 text-emerald-200" : "bg-rose-500/20 text-rose-200"
+                  }`}
+                >
+                  {retryFeedback.message}
+                </div>
+              )}
+            </div>
+          )}
           {trainingItems.length === 0 ? (
             <p className="text-[11px] text-slate-400">
               No saved mistakes yet. Save any blunder or missed tactic from Key Moments to build your personal training deck.
@@ -285,10 +315,13 @@ export function KeyMomentsCoach({
                         {CATEGORY_BADGE[item.category].label}
                       </span>
                       <span className="truncate font-bold text-white">
-                        Played {item.playedSan} → Best {item.bestMoveSan}
+                        Played {item.playedSan}
+                        {activeTrainingId === item.id && !retryFeedback?.correct ? "" : ` → Best ${item.bestMoveSan}`}
                       </span>
                     </div>
-                    <div className="truncate text-[10px] text-slate-400">{item.explanation}</div>
+                    {activeTrainingId !== item.id && (
+                      <div className="truncate text-[10px] text-slate-400">{item.explanation}</div>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <button
@@ -300,7 +333,10 @@ export function KeyMomentsCoach({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTrainingItems(removeTrainingMistake(item.id))}
+                      onClick={() => {
+                        if (activeTrainingId === item.id) onStartRetry(null);
+                        setTrainingItems(removeTrainingMistake(item.id));
+                      }}
                       className="rounded-lg bg-white/10 p-1.5 text-slate-300 hover:text-rose-300"
                     >
                       <Trash2 className="h-3 w-3" />

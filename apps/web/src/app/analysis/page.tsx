@@ -113,19 +113,17 @@ function AnalysisContent() {
 
   useEffect(() => {
     setBookmarks(loadPositionBookmarks());
-    const fenParam = params.get("fen");
-    if (fenParam) {
-      try {
-        const c = new Chess(fenParam);
-        const tree = createMoveTreeFromMoves(c.fen(), []);
-        setMoveTree(tree);
-        setCurrentNodeId(tree.rootId);
-      } catch {
-        // ignore invalid fen
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Shows another game or position. Leaves retry mode, which belongs to the old one. */
+  const showTree = (tree: MoveTree, nodeId: string = tree.rootId) => {
+    setMoveTree(tree);
+    setCurrentNodeId(nodeId);
+    setActiveRetryMoment(null);
+    setActiveTrainingId(null);
+    setRetryFeedback(null);
+    setRetryBadge(null);
+  };
 
   const handleSaveRepertoire = async () => {
     setRepStatus(null);
@@ -154,9 +152,12 @@ function AnalysisContent() {
   const currentNode = moveTree.nodes[currentNodeId] ?? moveTree.nodes[moveTree.rootId];
   const lineNodes = useMemo(() => getLineFromNode(moveTree, currentNode.id), [moveTree, currentNode.id]);
   const lineRecords = useMemo(() => toMoveRecords(lineNodes), [lineNodes]);
+  const rootPly = moveTree.nodes[moveTree.rootId]?.ply ?? 0;
   const analysis = useChessAnalysis(lineRecords, analysisDepth, engineMode, analysisEnabled, {
     multiPv2,
     accuracyMode,
+    initialFen: moveTree.nodes[moveTree.rootId]?.fenAfter,
+    initialPly: rootPly,
   });
 
   const treeRows = useMemo(() => getTreeRows(moveTree), [moveTree]);
@@ -169,7 +170,8 @@ function AnalysisContent() {
   const applyImportedPgn = (rawPgn: string, targetPly?: number) => {
     const nextTree = importPgnToMoveTree(rawPgn);
     if (!nextTree) return false;
-    setMoveTree(nextTree);
+    const root = nextTree.nodes[nextTree.rootId];
+    if (!root || (root.children.length === 0 && root.fenAfter === INITIAL_STANDARD_FEN)) return false;
     if (typeof targetPly === "number" && Number.isFinite(targetPly) && targetPly >= 0) {
       let cursor = nextTree.rootId;
       for (let i = 0; i < targetPly; i++) {
@@ -177,9 +179,9 @@ function AnalysisContent() {
         if (!nextId) break;
         cursor = nextId;
       }
-      setCurrentNodeId(cursor);
+      showTree(nextTree, cursor);
     } else {
-      setCurrentNodeId(getLastNodeInLine(nextTree, nextTree.rootId));
+      showTree(nextTree, getLastNodeInLine(nextTree, nextTree.rootId));
     }
     return true;
   };
@@ -208,8 +210,7 @@ function AnalysisContent() {
         });
       } else if (res.fen) {
         const nextTree = createMoveTreeFromMoves(res.fen, []);
-        setMoveTree(nextTree);
-        setCurrentNodeId(nextTree.rootId);
+        showTree(nextTree);
         setImportStatus({ ok: true, text: `Loaded ${res.formatLabel}!` });
       }
       setPgnInput("");
@@ -232,11 +233,19 @@ function AnalysisContent() {
     const targetPly = plyParam !== null ? Number.parseInt(plyParam, 10) : NaN;
 
     if (p) {
-      applyImportedPgn(p, Number.isNaN(targetPly) ? undefined : targetPly);
+      let loaded = false;
+      try {
+        loaded = applyImportedPgn(p, Number.isNaN(targetPly) ? undefined : targetPly);
+      } catch {
+        // Not a readable PGN.
+      }
+      if (!loaded) setImportStatus({ ok: false, text: "The game in this link could not be read." });
     } else if (fenParam) {
-      const nextTree = createMoveTreeFromMoves(fenParam, []);
-      setMoveTree(nextTree);
-      setCurrentNodeId(nextTree.rootId);
+      try {
+        showTree(createMoveTreeFromMoves(new Chess(fenParam).fen(), []));
+      } catch {
+        setImportStatus({ ok: false, text: "The position in this link is not valid." });
+      }
     } else if (urlParam || textParam) {
       void handleUniversalImport(urlParam || textParam || "");
     }
@@ -247,26 +256,33 @@ function AnalysisContent() {
   const activeMove = currentNode.id === moveTree.rootId ? null : currentNode;
   const displayFen = currentNode.fenAfter;
   const currentEval = analysis.evalsByPly[currentPly];
+  /** The player may leave the retry position to look around; there the board works as usual. */
+  const inRetry = activeRetryMoment !== null && activeRetryMoment.fenBefore === displayFen;
 
   useEffect(() => {
     let cancelled = false;
     setPredicting(true);
-    void predictNextMoves(displayFen, {
-      tier: predictorTier,
-      playerUsername: predictorPlayer,
-    }).then((res) => {
-      if (!cancelled) {
-        setPrediction(res);
-        setPredicting(false);
-      }
-    });
+    setPrediction(null);
+    // Short wait, so stepping quickly through a game does not flood the database.
+    const timer = setTimeout(() => {
+      void predictNextMoves(displayFen, {
+        tier: predictorTier,
+        playerUsername: predictorPlayer,
+      }).then((res) => {
+        if (!cancelled) {
+          setPrediction(res);
+          setPredicting(false);
+        }
+      });
+    }, 300);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [displayFen, predictorTier, predictorPlayer]);
 
   const playExploreMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
-    if (activeRetryMoment) {
+    if (activeRetryMoment && inRetry) {
       const check = evaluateRetryMove(activeRetryMoment, from, to, promotion);
       setRetryFeedback({ correct: check.correct, message: check.message });
       if (check.legal) {
@@ -289,12 +305,13 @@ function AnalysisContent() {
     }
   };
 
-  const navigateToMainPly = (targetPly: number) => {
-    if (targetPly <= 0 || !mainLineRow) {
+  /** Goes to a ply of the line on screen, which may be a branch. */
+  const navigateToPly = (targetPly: number) => {
+    if (targetPly <= rootPly) {
       setCurrentNodeId(moveTree.rootId);
       return;
     }
-    const found = mainLineRow.nodes.find((n) => n.ply === targetPly);
+    const found = lineNodes.find((n) => n.ply === targetPly);
     if (found) setCurrentNodeId(found.id);
   };
 
@@ -303,11 +320,13 @@ function AnalysisContent() {
   };
 
   const dests = getLegalDestsMap("standard", displayFen);
-  const bestUci = currentEval?.bestMoveUci;
+  // While the player is looking for the best move, the page must not show it.
+  const hideAnswer = inRetry && !retryFeedback?.correct;
+  const bestUci = hideAnswer ? null : currentEval?.bestMoveUci;
 
   // Color-coded arrows for explored branches, predictor probabilities, and Stockfish best move
   const arrows: Array<{ orig: string; dest: string; brush: string }> = [];
-  if (showPredictorArrows && prediction?.predictions.length) {
+  if (!hideAnswer && showPredictorArrows && prediction?.predictions.length) {
     const predBrushes = ["green", "blue", "yellow"];
     prediction.predictions.slice(0, 3).forEach((pm, i) => {
       if (pm.uci.length >= 4) {
@@ -332,6 +351,11 @@ function AnalysisContent() {
   const opening = detectChessOpening(toMoveRecords(pathToCurrent));
   const endgame = detectChessEndgame(displayFen);
   const winWhite = Math.max(4, Math.min(96, currentEval?.winPctWhite ?? 50));
+
+  // The table counts moves from the start of the line, not from the start of the original game.
+  const tableAnalysis = Object.fromEntries(
+    Object.entries(analysis.analyzedMoves).map(([ply, m]) => [Number(ply) - rootPly, m])
+  );
 
   const evalPlies = Object.keys(analysis.evalsByPly)
     .map(Number)
@@ -430,8 +454,8 @@ function AnalysisContent() {
             type="button"
             onClick={() => {
               const fresh = createMoveTreeFromMoves(INITIAL_STANDARD_FEN, []);
-              setMoveTree(fresh);
-              setCurrentNodeId(fresh.rootId);
+              showTree(fresh);
+              setImportStatus(null);
             }}
             className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white"
           >
@@ -500,7 +524,7 @@ function AnalysisContent() {
                 showHeatmap={showHeatmap}
                 lastMove={activeMove ? [activeMove.from, activeMove.to] : null}
                 squareBadge={(() => {
-                  if (activeRetryMoment && retryBadge) return retryBadge;
+                  if (inRetry && retryBadge) return retryBadge;
                   if (!activeMove) return null;
                   const analyzed = analysis.analyzedMoves[currentPly];
                   if (!analyzed) return null;
@@ -517,10 +541,11 @@ function AnalysisContent() {
             </div>
           </div>
 
-          {showQuantumSplit && (() => {
-            const pvMoves = currentEval?.bestMoveUci ? [currentEval.bestMoveUci] : [];
+          {showQuantumSplit && !hideAnswer && (() => {
+            const pvMoves = currentEval?.pvUci ?? (currentEval?.bestMoveUci ? [currentEval.bestMoveUci] : []);
             const qChess = new Chess(displayFen);
             let qLastMove: [string, string] | null = null;
+            const qSans: string[] = [];
             for (let i = 0; i < Math.min(quantumStep, pvMoves.length); i++) {
               const uci = pvMoves[i];
               try {
@@ -530,6 +555,7 @@ function AnalysisContent() {
                   promotion: uci.length > 4 ? (uci[4] as "q" | "r" | "b" | "n") : undefined,
                 });
                 qLastMove = [mv.from, mv.to];
+                qSans.push(mv.san);
               } catch {
                 break;
               }
@@ -538,7 +564,7 @@ function AnalysisContent() {
               <div className="rounded-2xl border border-purple-400/35 bg-purple-500/10 p-3 text-xs">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-black text-purple-200">
-                    Quantum &quot;What-If&quot; Best Line ({pvMoves.slice(0, quantumStep).join(" ") || "Start"})
+                    Quantum &quot;What-If&quot; Best Line ({qSans.join(" ") || "Start"})
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -644,8 +670,7 @@ function AnalysisContent() {
                     type="button"
                     onClick={() => {
                       const tree = createMoveTreeFromMoves(b.fen, []);
-                      setMoveTree(tree);
-                      setCurrentNodeId(tree.rootId);
+                      showTree(tree);
                     }}
                     className="font-bold hover:text-amber-300"
                   >
@@ -707,7 +732,7 @@ function AnalysisContent() {
                 {analysis.isAnalyzing ? `Analyzing ${analysis.progress}%` : "Complete"})
               </span>
               <div className="flex items-center gap-2">
-                {currentEval?.bestMoveSan && (
+                {!hideAnswer && currentEval?.bestMoveSan && (
                   <span className="text-emerald-400">Best: {currentEval.bestMoveSan}</span>
                 )}
                 <div className="inline-flex rounded-lg bg-slate-900 p-0.5 text-[10px]">
@@ -736,23 +761,16 @@ function AnalysisContent() {
             {moveViewMode === "TABLE" ? (
               <ChessComMoveTable
                 moves={lineNodes.map((n) => ({
-                  ply: n.ply,
+                  ply: n.ply - rootPly,
                   moveNumber: n.moveNumber,
                   color: n.color,
                   san: n.san,
                   fenAfter: n.fenAfter,
                 }))}
-                activePly={currentNode.ply}
+                activePly={currentNode.ply - rootPly}
                 openingName={opening?.name ?? null}
-                analyzedMoves={analysis.analyzedMoves}
-                onSelectPly={(targetPly) => {
-                  if (targetPly <= 0) {
-                    setCurrentNodeId(moveTree.rootId);
-                    return;
-                  }
-                  const target = lineNodes.find((n) => n.ply === targetPly);
-                  if (target) setCurrentNodeId(target.id);
-                }}
+                analyzedMoves={tableAnalysis}
+                onSelectPly={(movesFromStart) => navigateToPly(movesFromStart + rootPly)}
               />
             ) : (
               <>
@@ -1004,7 +1022,9 @@ function AnalysisContent() {
             })()}
 
             <div className="space-y-1.5">
-              {prediction?.predictions.length ? (
+              {hideAnswer ? (
+                <div className="text-[11px] text-slate-400">Hidden while you look for the best move.</div>
+              ) : prediction?.predictions.length ? (
                 prediction.predictions.map((pm, idx) => (
                   <button
                     key={pm.uci}
@@ -1108,8 +1128,9 @@ function AnalysisContent() {
             moves={lineRecords}
             analysis={analysis}
             activeRetryMoment={activeRetryMoment}
+            activeTrainingId={activeTrainingId}
             retryFeedback={retryFeedback}
-            onNavigateToPly={navigateToMainPly}
+            onNavigateToPly={navigateToPly}
             onStartRetry={(m) => {
               setActiveRetryMoment(m);
               setActiveTrainingId(null);
@@ -1118,8 +1139,7 @@ function AnalysisContent() {
             }}
             onLoadTrainingItem={(item: TrainingMistakeItem) => {
               const nextTree = createMoveTreeFromMoves(item.fen, []);
-              setMoveTree(nextTree);
-              setCurrentNodeId(nextTree.rootId);
+              showTree(nextTree);
               const trainingMoment: KeyMoment = {
                 id: item.id,
                 ply: 1,
@@ -1140,14 +1160,12 @@ function AnalysisContent() {
               };
               setActiveRetryMoment(trainingMoment);
               setActiveTrainingId(item.id);
-              setRetryFeedback(null);
-              setRetryBadge(null);
             }}
           />
 
           <LabCoachWidget
             fen={displayFen}
-            evalSummary={`Eval: ${formatEvalLabel(currentEval)}${currentEval?.bestMoveSan ? `, Best: ${currentEval.bestMoveSan}` : ""}`}
+            evalSummary={hideAnswer ? undefined : `Eval: ${formatEvalLabel(currentEval)}${currentEval?.bestMoveSan ? `, Best: ${currentEval.bestMoveSan}` : ""}`}
           />
         </div>
       </div>

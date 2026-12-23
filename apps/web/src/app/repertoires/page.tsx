@@ -188,9 +188,10 @@ export default function RepertoiresPage() {
       let gameSequences: Array<{ id: string; opponent: string; moves: string[] }> = [];
       if (deviationSource === "CHESS7") {
         const res = await apiFetch<{
-          games: Array<{ id: string; pgn: string; whiteName: string; blackName: string }>;
+          games: Array<{ id: string; pgn: string; whiteName: string; blackName: string; userColor?: "w" | "b" }>;
         }>("/api/dna/games");
         for (const g of res.games ?? []) {
+          if (g.userColor && g.userColor !== activeRep.side) continue;
           try {
             const gc = new Chess();
             gc.loadPgn(g.pgn);

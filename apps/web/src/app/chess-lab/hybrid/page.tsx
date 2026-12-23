@@ -1,24 +1,33 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import { evaluateHybridDecision, type HybridDecisionOutput } from "@chess7/ai-orchestrator";
-import type { LabModelAnalysisResult, LabModelId } from "@chess7/shared-types";
+import type { LabModelId } from "@chess7/shared-types";
 import { Layers, Loader2, Play } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
-import { apiFetch } from "@/lib/api";
-import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
+import { analyzeWithLabModel, useLabAvailability } from "@/lib/labBattle";
+import { LabModelOptions } from "@/components/LabModelOptions";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export default function ChessLabHybridPage() {
   const [fen, setFen] = useState(START_FEN);
-  const [primaryModel, setPrimaryModel] = useState<LabModelId>("laya");
-  const [verifierModel, setVerifierModel] = useState<LabModelId>("stockfish-wasm");
+  const [primaryModel, setPrimaryModel] = useState("stockfish-wasm:0");
+  const [verifierModel, setVerifierModel] = useState("stockfish-wasm");
+  const health = useLabAvailability();
   const [thresholdCp, setThresholdCp] = useState(80);
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState<HybridDecisionOutput | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const boardFen = useMemo(() => {
+    try {
+      return new Chess(fen).fen();
+    } catch {
+      return START_FEN;
+    }
+  }, [fen]);
 
   const runHybrid = async () => {
     try {
@@ -31,16 +40,7 @@ export default function ChessLabHybridPage() {
     setError(null);
 
     try {
-      const fetchOne = async (id: LabModelId): Promise<LabModelAnalysisResult> => {
-        if (id === "stockfish-wasm") {
-          return runBrowserStockfishLab({ fen, movetimeMs: 600, multiPv: 4 });
-        }
-        const res = await apiFetch<{ results: LabModelAnalysisResult[] }>("/api/lab/analyze", {
-          method: "POST",
-          body: JSON.stringify({ fen, modelIds: [id], movetimeMs: 600, multiPv: 4 }),
-        });
-        return res.results[0];
-      };
+      const fetchOne = (id: string) => analyzeWithLabModel(id, { fen, movetimeMs: 600, multiPv: 4 });
 
       const [primary, verifier] = await Promise.all([
         fetchOne(primaryModel),
@@ -52,8 +52,8 @@ export default function ChessLabHybridPage() {
           id: `${primaryModel}-${verifierModel}-shield`,
           name: "Blunder-Shielded Hybrid",
           description: "Primary decision model guarded by verifier threshold",
-          primaryModel,
-          verifierModel,
+          primaryModel: primaryModel as LabModelId,
+          verifierModel: verifierModel as LabModelId,
           blunderThresholdCp: thresholdCp,
         },
         primary,
@@ -72,7 +72,7 @@ export default function ChessLabHybridPage() {
       <div className="lg:col-span-5">
         <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
           <Chess7Board
-            fen={fen}
+            fen={boardFen}
             movableColor="none"
             premovable={false}
             arrows={
@@ -101,7 +101,10 @@ export default function ChessLabHybridPage() {
             <label className="block text-xs font-bold text-slate-400">Position FEN</label>
             <input
               value={fen}
-              onChange={(e) => setFen(e.target.value)}
+              onChange={(e) => {
+                setFen(e.target.value);
+                setOutput(null);
+              }}
               className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
             />
           </div>
@@ -111,25 +114,23 @@ export default function ChessLabHybridPage() {
               <label className="block text-xs font-bold text-slate-400">Primary Model</label>
               <select
                 value={primaryModel}
-                onChange={(e) => setPrimaryModel(e.target.value as LabModelId)}
+                onChange={(e) => setPrimaryModel(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
               >
-                <option value="laya">Laya (System-1)</option>
-                <option value="jev">Jev (System-1)</option>
-                <option value="maia">Maia (Human NN)</option>
-                <option value="lc0">Lc0 (Neural)</option>
+                <LabModelOptions
+                  ids={["stockfish-wasm:0", "stockfish-wasm:5", "lichess-cloud", "laya", "jev", "maia", "lc0"]}
+                  health={health}
+                />
               </select>
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-400">Verifier Engine</label>
               <select
                 value={verifierModel}
-                onChange={(e) => setVerifierModel(e.target.value as LabModelId)}
+                onChange={(e) => setVerifierModel(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
               >
-                <option value="stockfish-wasm">Stockfish 19 (WASM)</option>
-                <option value="stockfish-native">Stockfish 19 (Worker)</option>
-                <option value="berserk">Berserk (Worker)</option>
+                <LabModelOptions ids={["stockfish-wasm", "stockfish-native", "berserk"]} health={health} />
               </select>
             </div>
             <div>

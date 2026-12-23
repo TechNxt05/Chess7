@@ -1,6 +1,7 @@
 "use client";
 
-import React, { use, useEffect, useMemo, useState } from "react";
+import React, { use, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   getBughouseLegalMoves,
   type BughouseBoardId,
@@ -10,13 +11,12 @@ import {
 } from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
 import { Bot, Copy, Flag, MessageSquare, Play, QrCode, RefreshCw, Send, X } from "lucide-react";
-import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
-import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
+import { CoachSlot, FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { useChess7Theme } from "@/components/ThemeContext";
-import { apiFetch } from "@/lib/api";
-import { getChess7Socket } from "@/lib/socket";
 import { playChessSound } from "@/lib/sound";
+import { formatClock, useCountdown } from "@/lib/useClock";
+import { useTeamRoom } from "@/lib/useTeamPlay";
 
 interface SeatPlayer {
   playerId: string;
@@ -56,90 +56,45 @@ const POCKET_ITEMS: Array<{ role: BughouseDropRole; whiteIcon: string; blackIcon
   { role: "queen", whiteIcon: "♕", blackIcon: "♛", label: "Queen" },
 ];
 
-const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
-const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"];
-
-function fmtClock(ms: number): string {
-  const safe = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(safe / 60)}:${(safe % 60).toString().padStart(2, "0")}`;
-}
-
 export default function BughouseRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { user, ratings } = useAuth();
   const { soundPack } = useChess7Theme();
-
-  const [room, setRoom] = useState<BughouseRoomState | null>(null);
-  const [playerId, setPlayerId] = useState("");
-  const [playerName, setPlayerName] = useState("Player 7");
-  const [showGuestPrompt, setShowGuestPrompt] = useState(false);
   const [guestInput, setGuestInput] = useState("");
   const [selectedDropRole, setSelectedDropRole] = useState<BughouseDropRole | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
-  const [teamChat, setTeamChat] = useState<Array<{ id: string; sender: string; text: string }>>([]);
   const [teamInput, setTeamInput] = useState("");
+  const [confirmResign, setConfirmResign] = useState(false);
 
-  const playerRating =
-    ratings.find((r) => r.category === "BLITZ")?.rating ?? ratings[0]?.rating ?? 1200;
-
-  useEffect(() => {
-    if (user) {
-      setPlayerId(user.id);
-      setPlayerName(user.username);
-      setShowGuestPrompt(false);
-      return;
+  const {
+    room,
+    notFound,
+    online,
+    error: errorMsg,
+    resetKey,
+    teamChat,
+    playerId,
+    needsName,
+    saveName,
+    emit,
+  } = useTeamRoom<BughouseRoomState>("bh", id, (prev, next) => {
+    for (const log of ["movesA", "movesB"] as const) {
+      if (next[log].length <= prev[log].length) continue;
+      const san = next[log][next[log].length - 1]!.san;
+      playChessSound(
+        san.includes("#") ? "checkmate" : san.includes("+") ? "check" : san.includes("x") ? "capture" : "move",
+        soundPack
+      );
     }
-    try {
-      let gid = localStorage.getItem("chess7_guest_id");
-      if (!gid) {
-        gid = `guest_${Math.random().toString(36).slice(2, 10)}`;
-        localStorage.setItem("chess7_guest_id", gid);
-      }
-      setPlayerId(gid);
-      const saved = localStorage.getItem("chess7_guest_name");
-      if (saved) setPlayerName(saved);
-      else setShowGuestPrompt(true);
-    } catch {
-      setPlayerId(`guest_${Math.random().toString(36).slice(2, 10)}`);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    void apiFetch<{ room: BughouseRoomState }>(`/api/bughouse/rooms/${id}`)
-      .then((res) => setRoom(res.room))
-      .catch(() => {});
-
-    const socket = getChess7Socket();
-    socket.emit("bh:join_room", { roomId: id, playerId });
-
-    const onState = (next: BughouseRoomState) => {
-      setRoom((prev) => {
-        if (prev && (next.movesA.length > prev.movesA.length || next.movesB.length > prev.movesB.length)) {
-          playChessSound("move", soundPack);
-        }
-        return next;
-      });
-      setSelectedDropRole(null);
-    };
-    const onTeamMsg = (msg: { id: string; sender: string; text: string }) => {
-      setTeamChat((prev) => [...prev, msg]);
-    };
-    const onErr = (p: { error: string }) => {
-      setErrorMsg(p.error);
-      setTimeout(() => setErrorMsg(null), 2500);
-    };
-
-    socket.on("bh:state", onState);
-    socket.on("bh:team_message", onTeamMsg);
-    socket.on("bh:error", onErr);
-    return () => {
-      socket.off("bh:state", onState);
-      socket.off("bh:team_message", onTeamMsg);
-      socket.off("bh:error", onErr);
-    };
-  }, [id, playerId, soundPack]);
+  });
+  const live = room?.status === "LIVE" && online;
+  // Both boards are played at once, so up to two clocks run together.
+  const clocks = {
+    aWhite: useCountdown(room, room?.clocks.aWhiteMs ?? 0, live && room?.boardA.turn === "w"),
+    aBlack: useCountdown(room, room?.clocks.aBlackMs ?? 0, live && room?.boardA.turn === "b"),
+    bWhite: useCountdown(room, room?.clocks.bWhiteMs ?? 0, live && room?.boardB.turn === "w"),
+    bBlack: useCountdown(room, room?.clocks.bBlackMs ?? 0, live && room?.boardB.turn === "b"),
+  };
 
   const mySeat = useMemo<BughouseSeatKey | null>(() => {
     if (!room || !playerId) return null;
@@ -157,16 +112,28 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
 
   const isMyTurn = Boolean(room && room.status === "LIVE" && mySeat && primaryBoard?.turn === myColor);
 
+  const primaryFen = primaryBoard?.fen;
   const primaryLegal = useMemo(() => {
-    if (!primaryBoard || !isMyTurn) {
+    if (!primaryFen || !isMyTurn) {
       return { dests: new Map<string, string[]>(), dropDests: { pawn: [], knight: [], bishop: [], rook: [], queen: [] } };
     }
-    return getBughouseLegalMoves(primaryBoard.fen);
-  }, [primaryBoard, isMyTurn]);
+    return getBughouseLegalMoves(primaryFen);
+  }, [primaryFen, isMyTurn]);
 
-  const socket = getChess7Socket();
   const inviteUrl =
     typeof window !== "undefined" ? `${window.location.origin}/bughouse/${id}` : `/bughouse/${id}`;
+
+  if (notFound) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] max-w-sm flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-xl font-black text-white">Room not found</h1>
+        <p className="text-sm text-slate-400">This room has closed, or the link is wrong.</p>
+        <Link href="/bughouse" className="rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-black text-slate-950">
+          Back to the lobby
+        </Link>
+      </div>
+    );
+  }
 
   if (!room || !primaryBoard || !partnerBoard) {
     return <div className="p-8 text-center text-sm text-slate-400">Loading Bughouse room...</div>;
@@ -174,16 +141,18 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
 
   const myPocket = myColor === "w" ? primaryBoard.pockets.white : primaryBoard.pockets.black;
   const oppPocket = myColor === "w" ? primaryBoard.pockets.black : primaryBoard.pockets.white;
-  const dropSquaresSet = new Set(
-    selectedDropRole ? primaryLegal.dropDests[selectedDropRole] ?? [] : []
-  );
-
-  const displayRanks = myColor === "b" ? [...RANKS].reverse() : RANKS;
-  const displayFiles = myColor === "b" ? [...FILES].reverse() : FILES;
+  const dropSquares =
+    selectedDropRole && isMyTurn && myPocket[selectedDropRole] > 0
+      ? (primaryLegal.dropDests[selectedDropRole] ?? [])
+      : null;
+  const primaryWhite = myBoardId === "A" ? "aWhite" : "bWhite";
+  const primaryBlack = myBoardId === "A" ? "aBlack" : "bBlack";
+  const oppSeat = myColor === "w" ? primaryBlack : primaryWhite;
+  const nearSeat = myColor === "w" ? primaryWhite : primaryBlack;
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-5">
-      {showGuestPrompt && (
+      {needsName && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm space-y-3 rounded-3xl border border-white/15 bg-slate-950 p-5">
             <h2 className="text-base font-black text-white">Join Friendly Bughouse Room</h2>
@@ -196,14 +165,7 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
             <button
               type="button"
               onClick={() => {
-                const name = guestInput.trim() || "Player 7";
-                setPlayerName(name);
-                try {
-                  localStorage.setItem("chess7_guest_name", name);
-                } catch {
-                  // ignore
-                }
-                setShowGuestPrompt(false);
+                saveName(guestInput);
               }}
               className="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950"
             >
@@ -271,6 +233,11 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
+      {!online && (
+        <div className="rounded-xl bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-200">
+          Connection lost. Reconnecting... your seat is kept.
+        </div>
+      )}
       {errorMsg && (
         <div className="rounded-xl bg-rose-500/20 px-4 py-2 text-xs font-bold text-rose-200">
           {errorMsg}
@@ -282,26 +249,11 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
         <div className="space-y-2.5 lg:col-span-6">
           <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-xs">
             <span className="font-bold text-slate-300">
-              Board {myBoardId} Opponent (
-              {myBoardId === "A"
-                ? myColor === "w"
-                  ? room.seats.aBlack?.name ?? "Open"
-                  : room.seats.aWhite?.name ?? "Open"
-                : myColor === "w"
-                  ? room.seats.bBlack?.name ?? "Open"
-                  : room.seats.bWhite?.name ?? "Open"}
-              )
+              Board {myBoardId} {mySeat ? "Opponent" : myColor === "w" ? "Black" : "White"} (
+              {room.seats[oppSeat]?.name ?? "Open"})
             </span>
-            <span className="font-mono text-base font-black text-amber-300">
-              {fmtClock(
-                myBoardId === "A"
-                  ? myColor === "w"
-                    ? room.clocks.aBlackMs
-                    : room.clocks.aWhiteMs
-                  : myColor === "w"
-                    ? room.clocks.bBlackMs
-                    : room.clocks.bWhiteMs
-              )}
+            <span className="font-mono text-base font-black text-amber-300" data-testid="opponent-clock">
+              {formatClock(clocks[oppSeat])}
             </span>
           </div>
 
@@ -324,47 +276,19 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
               movableColor={isMyTurn ? (myColor === "w" ? "white" : "black") : "none"}
               dests={primaryLegal.dests}
               lastMove={primaryBoard.lastMove}
-              onMove={(from, to, promotion) =>
-                socket.emit("bh:move", {
-                  roomId: room.id,
-                  playerId,
-                  boardId: myBoardId,
-                  move: { kind: "normal", from, to, promotion },
-                })
-              }
+              checkColor={primaryBoard.inCheck ? (primaryBoard.turn === "w" ? "white" : "black") : false}
+              resetKey={resetKey}
+              awaitsConfirmation
+              dropSquares={dropSquares}
+              onDropSquare={(to) => {
+                emit("move", { move: { kind: "drop", role: selectedDropRole, to } });
+                setSelectedDropRole(null);
+              }}
+              onMove={(from, to, promotion) => {
+                setSelectedDropRole(null);
+                emit("move", { move: { kind: "normal", from, to, promotion } });
+              }}
             />
-
-            {selectedDropRole && isMyTurn && (
-              <div className="absolute inset-0 z-20 grid grid-cols-8 grid-rows-8">
-                {displayRanks.map((r) =>
-                  displayFiles.map((f) => {
-                    const sq = `${f}${r}`;
-                    const canDrop = dropSquaresSet.has(sq);
-                    return (
-                      <button
-                        key={sq}
-                        type="button"
-                        disabled={!canDrop}
-                        onClick={() => {
-                          socket.emit("bh:move", {
-                            roomId: room.id,
-                            playerId,
-                            boardId: myBoardId,
-                            move: { kind: "drop", role: selectedDropRole, to: sq },
-                          });
-                          setSelectedDropRole(null);
-                        }}
-                        className="flex items-center justify-center"
-                      >
-                        {canDrop && (
-                          <span className="h-5 w-5 rounded-full border-2 border-emerald-200 bg-emerald-400/80 shadow" />
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            )}
           </div>
 
           {/* My Interactive Pocket */}
@@ -412,20 +336,13 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
 
           <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-xs">
             <span className="font-bold text-white">
-              You ({playerName}) — Board {myBoardId}
+              {mySeat ? "You" : "Watching"} ({room.seats[nearSeat]?.name ?? "Open"}) — Board {myBoardId}
             </span>
-            <span className="font-mono text-base font-black text-amber-300">
-              {fmtClock(
-                myBoardId === "A"
-                  ? myColor === "w"
-                    ? room.clocks.aWhiteMs
-                    : room.clocks.aBlackMs
-                  : myColor === "w"
-                    ? room.clocks.bWhiteMs
-                    : room.clocks.bBlackMs
-              )}
+            <span className="font-mono text-base font-black text-amber-300" data-testid="my-clock">
+              {formatClock(clocks[nearSeat])}
             </span>
           </div>
+          <CoachSlot />
         </div>
 
         {/* Right Side: Partner's Live Board + Team Callouts + Seats */}
@@ -436,8 +353,8 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                 Partner&apos;s Board (Board {partnerBoardId})
               </span>
               <span className="font-mono text-slate-300">
-                W {fmtClock(partnerBoardId === "A" ? room.clocks.aWhiteMs : room.clocks.bWhiteMs)} •
-                B {fmtClock(partnerBoardId === "A" ? room.clocks.aBlackMs : room.clocks.bBlackMs)}
+                W {formatClock(partnerBoardId === "A" ? clocks.aWhite : clocks.bWhite)} •
+                B {formatClock(partnerBoardId === "A" ? clocks.aBlack : clocks.bBlack)}
               </span>
             </div>
             <div className="mx-auto max-w-[290px]">
@@ -462,14 +379,7 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                     <button
                       key={msg}
                       type="button"
-                      onClick={() =>
-                        socket.emit("bh:team_chat", {
-                          roomId: room.id,
-                          team: myTeam,
-                          sender: playerName,
-                          text: msg,
-                        })
-                      }
+                      onClick={() => emit("team_chat", { text: msg })}
                       className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25"
                     >
                       {msg}
@@ -488,12 +398,7 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!teamInput.trim()) return;
-                  socket.emit("bh:team_chat", {
-                    roomId: room.id,
-                    team: myTeam,
-                    sender: playerName,
-                    text: teamInput,
-                  });
+                  emit("team_chat", { text: teamInput });
                   setTeamInput("");
                 }}
                 className="flex gap-2"
@@ -517,18 +422,18 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
               <span className="text-xs font-extrabold uppercase text-amber-300">
                 4-Player Bughouse Seats
               </span>
-              {room.status === "WAITING" && (
+              {room.status === "WAITING" && mySeat && (
                 <div className="flex gap-1.5">
                   <button
                     type="button"
-                    onClick={() => socket.emit("bh:fill_bots", { roomId: room.id })}
+                    onClick={() => emit("fill_bots")}
                     className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200"
                   >
                     <Bot className="h-3 w-3" /> Fill Bots
                   </button>
                   <button
                     type="button"
-                    onClick={() => socket.emit("bh:start", { roomId: room.id })}
+                    onClick={() => emit("start")}
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1 text-[10px] font-black text-slate-950"
                   >
                     <Play className="h-3 w-3" /> Start
@@ -562,13 +467,7 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                       <button
                         type="button"
                         onClick={() =>
-                          socket.emit("bh:claim_seat", {
-                            roomId: room.id,
-                            seat: s.key,
-                            playerId,
-                            name: playerName,
-                            rating: playerRating,
-                          })
+                          emit("claim_seat", { seat: s.key })
                         }
                         className="mt-1 rounded bg-cyan-400/20 px-2 py-0.5 text-[10px] font-bold text-cyan-200"
                       >
@@ -584,10 +483,14 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
           {room.status === "LIVE" && mySeat && (
             <button
               type="button"
-              onClick={() => socket.emit("bh:resign", { roomId: room.id, playerId })}
+              onClick={() => {
+                if (confirmResign) emit("resign");
+                setConfirmResign(!confirmResign);
+              }}
+              onBlur={() => setConfirmResign(false)}
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 py-2 text-xs font-bold text-rose-200"
             >
-              <Flag className="h-3.5 w-3.5" /> Resign Bughouse Match
+              <Flag className="h-3.5 w-3.5" /> {confirmResign ? "Tap again to resign for your team" : "Resign Bughouse Match"}
             </button>
           )}
 
@@ -597,13 +500,13 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                 {room.winnerTeam === "DRAW" ? "Draw" : `Team ${room.winnerTeam} Wins!`}
               </div>
               <div className="text-xs font-bold text-emerald-200">{room.resultReason}</div>
-              <button
+              {mySeat && (<button
                 type="button"
-                onClick={() => socket.emit("bh:rematch", { roomId: room.id })}
+                onClick={() => emit("rematch")}
                 className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-5 py-2 text-xs font-black text-slate-950"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Rematch
-              </button>
+              </button>)}
             </div>
           )}
         </div>

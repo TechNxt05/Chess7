@@ -1,28 +1,62 @@
 "use client";
 
-import React, { use, useEffect, useMemo, useState } from "react";
+import React, { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
+  applyVariantMove,
+  buildGamePgn,
   detectChessOpening,
+  getDropDests,
   getLegalDestsMap,
+  getPockets,
   getVariantLiveCoachTip,
+  type Chess7DropRole,
   type Chess7GameState,
 } from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, Send, Share2, Undo2, X } from "lucide-react";
+import { Copy, Eye, Flag, FlipVertical2, Handshake, QrCode, RefreshCw, Send, Share2, Undo2, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
 import { ChessComMoveTable } from "@/components/ChessComMoveTable";
+import { PocketBar } from "@/components/PocketBar";
 import { SignalBars } from "@/components/SignalBars";
 import { AdvantageBar, LiveAnalysisPanel } from "@/components/LiveAnalysisPanel";
-import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
+import { CoachSlot, FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { ShareMatchModal } from "@/components/ShareMatchModal";
 import { useChess7Theme } from "@/components/ThemeContext";
-import { apiFetch } from "@/lib/api";
-import { useChessAnalysis, type AnalysisEngineMode } from "@/lib/chessAnalysis";
+import { ApiError, apiFetch } from "@/lib/api";
+import { canAnalyzeVariant, useChessAnalysis, type AnalysisEngineMode } from "@/lib/chessAnalysis";
+import { getGuestId, getGuestName, setGuestName as rememberGuestName } from "@/lib/guest";
 import { getChess7Socket } from "@/lib/socket";
 import { playChessSound } from "@/lib/sound";
+import { formatClock, useCountdown } from "@/lib/useClock";
+
+type Color = "w" | "b";
+interface PlayerNetwork {
+  connected: boolean;
+  latencyMs: number;
+  disconnectedAt: number | null;
+  graceMsLeft?: number | null;
+}
+interface RatingChange {
+  w: { before: number; after: number };
+  b: { before: number; after: number };
+}
+interface MoveInput {
+  from: string;
+  to: string;
+  promotion?: "q" | "r" | "b" | "n";
+  drop?: Chess7DropRole;
+}
+/** Everything the server sends with each position. A new object arrives on every update. */
+interface ServerSync {
+  state: Chess7GameState;
+  firstMoveMsLeft?: number | null;
+  paused?: boolean;
+  isRated?: boolean;
+  tournamentId?: string | null;
+}
 
 export default function LiveGamePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -31,6 +65,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const spectateParam = search.get("spectate") === "1";
   const { user, loading: authLoading } = useAuth();
   const { soundPack } = useChess7Theme();
+  const router = useRouter();
 
   const [role, setRole] = useState<"w" | "b" | "spectator">(
     spectateParam ? "spectator" : colorParam === "b" ? "b" : "w"
@@ -39,11 +74,25 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const [guestNameInput, setGuestNameInput] = useState("");
   const [showGuestPrompt, setShowGuestPrompt] = useState(false);
   const [flipped, setFlipped] = useState(false);
-  const [game, setGame] = useState<Chess7GameState | null>(null);
+  const [sync, setSync] = useState<ServerSync | null>(null);
+  const game = sync?.state ?? null;
+  /** False until the server has confirmed which seat is ours. */
+  const [seated, setSeated] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+  const [dropRole, setDropRole] = useState<Chess7DropRole | null>(null);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const [rematchFrom, setRematchFrom] = useState<Color | null>(null);
+  const [ratingChange, setRatingChange] = useState<RatingChange | null>(null);
+  const soundRef = useRef(soundPack);
+  soundRef.current = soundPack;
+  /** Moves already shown (and heard), so refreshes and reconnects stay silent. */
+  const shownPlyRef = useRef<number | null>(null);
+  /** Our last move until the server confirms it; sent again if the connection dropped meanwhile. */
+  const pendingRef = useRef<{ ply: number; move: MoveInput } | null>(null);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [spectatorCount, setSpectatorCount] = useState(0);
-  const [whiteMs, setWhiteMs] = useState(300_000);
-  const [blackMs, setBlackMs] = useState(300_000);
   const [chat, setChat] = useState<Array<{ id: string; sender: string; text: string }>>([]);
   const [chatInput, setChatInput] = useState("");
   const [drawOfferedBy, setDrawOfferedBy] = useState<"w" | "b" | null>(null);
@@ -55,35 +104,61 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   const [panelTab, setPanelTab] = useState<"MOVES" | "CHAT" | "INFO">("MOVES");
   const [selfOnline, setSelfOnline] = useState(true);
   const [network, setNetwork] = useState<{
-    w: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
-    b: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
+    w: PlayerNetwork;
+    b: PlayerNetwork;
   }>({
     w: { connected: true, latencyMs: 60, disconnectedAt: null },
     b: { connected: true, latencyMs: 60, disconnectedAt: null },
   });
-  const [disconnectCountdown, setDisconnectCountdown] = useState<number | null>(null);
 
   // Live Analysis state
   const [engineMode, setEngineMode] = useState<AnalysisEngineMode>("STOCKFISH");
   const [showBestArrow, setShowBestArrow] = useState(true);
   const [savedAnalysis, setSavedAnalysis] = useState(false);
 
+  const accept = useCallback((next: ServerSync) => {
+    const { state } = next;
+    const ply = state.moves.length;
+    if (shownPlyRef.current !== null && ply > shownPlyRef.current) {
+      const san = state.moves[ply - 1]?.san ?? "";
+      playChessSound(
+        state.isCheckmate
+          ? "checkmate"
+          : state.inCheck
+            ? "check"
+            : san.startsWith("O-O")
+              ? "castle"
+              : san.includes("x")
+                ? "capture"
+                : "move",
+        soundRef.current
+      );
+    }
+    shownPlyRef.current = ply;
+    setDropRole(null);
+    setSync(next);
+  }, []);
+
   useEffect(() => {
     void apiFetch<{
       state: Chess7GameState;
+      ratingChange?: RatingChange | null;
       chat?: Array<{ id: string; sender: string; text: string }>;
       inviteCode?: string | null;
       spectatorCount?: number;
     }>(`/api/games/${id}`)
       .then((res) => {
-        setGame(res.state);
-        setWhiteMs(res.state.whiteTimeMs);
-        setBlackMs(res.state.blackTimeMs);
+        // The live connection may have answered first; its state is newer.
+        setSync((prev) => prev ?? { state: res.state });
+        shownPlyRef.current ??= res.state.moves.length;
+        setRatingChange(res.ratingChange ?? null);
         setChat(res.chat ?? []);
         setInviteCode(res.inviteCode ?? null);
         setSpectatorCount(res.spectatorCount ?? 0);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 404) setNotFound(true);
+      });
   }, [id]);
 
   useEffect(() => {
@@ -92,9 +167,9 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       setShowGuestPrompt(false);
       return;
     }
-    const stored = typeof window !== "undefined" ? sessionStorage.getItem("chess7_guest_name") : null;
-    if (stored && stored.trim()) {
-      setGuestName(stored.trim());
+    const stored = getGuestName();
+    if (stored) {
+      setGuestName(stored);
       setShowGuestPrompt(false);
     } else if (!guestName) {
       setShowGuestPrompt(true);
@@ -106,54 +181,78 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     if (!user && !spectateParam && !guestName) return;
 
     const socket = getChess7Socket();
-    if (!socket.connected) socket.connect();
-    let guestId: string | undefined;
-    if (!user && typeof window !== "undefined") {
-      let gid = localStorage.getItem("chess7_guest_id");
-      if (!gid) {
-        gid = `g-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
-        localStorage.setItem("chess7_guest_id", gid);
-      }
-      guestId = gid;
-    }
+    const guestId = user ? undefined : getGuestId();
     const playerName = user?.username || guestName || "Player";
     const emitJoin = () => {
       socket.emit("game:join", {
         gameId: id,
         playerName,
-        userId: user?.id,
         guestId,
         spectate: spectateParam,
       });
     };
-    if (socket.connected) {
-      emitJoin();
-    }
-    socket.on("connect", emitJoin);
+    let rejoining = true;
+    if (socket.connected) emitJoin();
 
     const onRole = ({ role: r }: { role: "w" | "b" | "spectator" }) => {
       setRole(r);
+      setSeated(r !== "spectator");
     };
     const onSpectators = ({ count }: { count: number }) => {
       setSpectatorCount(count);
     };
-    const onState = ({ state }: { state: Chess7GameState }) => {
-      setGame(state);
-      setWhiteMs(state.whiteTimeMs);
-      setBlackMs(state.blackTimeMs);
-      setDrawOfferedBy(null);
-      playChessSound(state.isCheckmate ? "checkmate" : state.inCheck ? "check" : "move", soundPack);
+    const onState = (
+      p: ServerSync & {
+        drawOfferFrom?: Color | null;
+        takebackFrom?: Color | null;
+        rematchFrom?: Color | null;
+        ratingChange?: RatingChange | null;
+      }
+    ) => {
+      if (p.state.id !== id) return;
+      setNotFound(false);
+      setDrawOfferedBy(p.drawOfferFrom ?? null);
+      setTakebackRequestedBy(p.takebackFrom ?? null);
+      setRematchFrom(p.rematchFrom ?? null);
+      if (p.ratingChange) setRatingChange(p.ratingChange);
+      const pending = pendingRef.current;
+      if (pending && p.state.status === "LIVE" && p.state.moves.length === pending.ply) {
+        // Our move is still on its way: keep it on the board. After a reconnect, send it again.
+        if (rejoining) socket.emit("game:move", { gameId: id, ply: pending.ply, ...pending.move });
+        rejoining = false;
+        const replay = applyVariantMove(p.state, pending.move);
+        if (replay) {
+          accept({ ...p, state: replay });
+          return;
+        }
+      }
+      rejoining = false;
+      pendingRef.current = null;
+      accept(p);
     };
+    const onRejected = (p: { gameId?: string; error: string }) => {
+      if (p.gameId !== id) return;
+      pendingRef.current = null;
+      setNotice(p.error);
+      setResetKey((k) => k + 1);
+    };
+    const onGameError = (p: { gameId?: string }) => {
+      if (p.gameId === id) setNotFound(true);
+    };
+    const onRatings = (change: RatingChange) => setRatingChange(change);
+    const onDrawDeclined = ({ by }: { by: Color }) => {
+      setDrawOfferedBy(null);
+      setNotice(`${by === "w" ? "White" : "Black"} declined the draw offer`);
+    };
+    const onRematchOffer = ({ from }: { from: Color }) => setRematchFrom(from);
+    const onRematchReady = (p: { gameId: string }) => router.push(`/game/${p.gameId}`);
     const onChat = (msg: { id: string; sender: string; text: string }) => {
       setChat((prev) => [...prev, msg]);
     };
     const onDrawOffer = ({ from }: { from: "w" | "b" }) => setDrawOfferedBy(from);
     const onTakebackReq = ({ from }: { from: "w" | "b" }) => setTakebackRequestedBy(from);
     const onTakebackRes = () => setTakebackRequestedBy(null);
-    const onNetwork = (snap: {
-      w: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
-      b: { connected: boolean; latencyMs: number; disconnectedAt: number | null };
-    }) => {
+    const onNetwork = (snap: { w: PlayerNetwork; b: PlayerNetwork }) => {
       setNetwork(snap);
     };
     let lastRttMs = 60;
@@ -162,18 +261,27 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     };
     const onSocketDisconnect = () => setSelfOnline(false);
     const onSocketConnect = () => {
+      rejoining = true;
       setSelfOnline(true);
       emitJoin();
     };
     const onBrowserOffline = () => setSelfOnline(false);
     const onBrowserOnline = () => {
-      setSelfOnline(true);
-      if (socket.connected) emitJoin();
+      if (socket.connected) {
+        setSelfOnline(true);
+        emitJoin();
+      }
     };
 
     socket.on("game:role", onRole);
     socket.on("game:spectator_count", onSpectators);
     socket.on("game:state", onState);
+    socket.on("game:rejected", onRejected);
+    socket.on("game:error", onGameError);
+    socket.on("game:ratings", onRatings);
+    socket.on("game:draw_declined", onDrawDeclined);
+    socket.on("game:rematch_offered", onRematchOffer);
+    socket.on("game:rematch_ready", onRematchReady);
     socket.on("game:chat_message", onChat);
     socket.on("game:draw_offered", onDrawOffer);
     socket.on("game:takeback_requested", onTakebackReq);
@@ -195,7 +303,14 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
 
     return () => {
       clearInterval(pingTimer);
-      socket.off("connect", emitJoin);
+      // Tell the opponent we left this page (coming back within the grace period is fine).
+      socket.emit("game:leave", { gameId: id });
+      socket.off("game:rejected", onRejected);
+      socket.off("game:error", onGameError);
+      socket.off("game:ratings", onRatings);
+      socket.off("game:draw_declined", onDrawDeclined);
+      socket.off("game:rematch_offered", onRematchOffer);
+      socket.off("game:rematch_ready", onRematchReady);
       socket.off("game:role", onRole);
       socket.off("game:spectator_count", onSpectators);
       socket.off("game:state", onState);
@@ -212,63 +327,60 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
         window.removeEventListener("online", onBrowserOnline);
       }
     };
-  }, [id, authLoading, guestName, spectateParam, user?.id, user?.username, soundPack]);
+  }, [id, authLoading, guestName, spectateParam, user?.id, user?.username, accept, router]);
 
   useEffect(() => {
-    if (!game || game.status !== "LIVE") {
-      setDisconnectCountdown(null);
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  // The first move is free and the clocks stop while the game waits for a player after a restart.
+  const clockRuns = Boolean(
+    game && game.status === "LIVE" && game.moves.length > 0 && !sync?.paused && selfOnline
+  );
+  const whiteMs = useCountdown(sync, game?.whiteTimeMs ?? 0, clockRuns && game?.turn === "w");
+  const blackMs = useCountdown(sync, game?.blackTimeMs ?? 0, clockRuns && game?.turn === "b");
+  const oppNetwork = role === "b" ? network.w : network.b;
+  const oppAway = Boolean(game?.status === "LIVE" && role !== "spectator" && !oppNetwork.connected && oppNetwork.disconnectedAt);
+  const graceMs = useCountdown(oppNetwork, oppNetwork.graceMsLeft ?? 60_000, oppAway);
+  const firstMoveMs = useCountdown(
+    sync,
+    sync?.firstMoveMsLeft ?? 0,
+    Boolean(sync?.firstMoveMsLeft && game?.status === "LIVE")
+  );
+
+  /** Shows the move at once and lets the server confirm it, so play never waits on the network. */
+  const sendMove = (move: MoveInput) => {
+    if (!sync || !game || !seated || role === "spectator" || game.turn !== role || pendingRef.current) return;
+    setViewPly(null);
+    setDropRole(null);
+    const base = { ...game, whiteTimeMs: whiteMs, blackTimeMs: blackMs, incrementSeconds: 0 };
+    const optimistic = applyVariantMove(base, move);
+    if (!optimistic) {
+      setResetKey((k) => k + 1);
       return;
     }
-    const oppNet = role === "b" ? network.w : network.b;
-    if (oppNet.connected || !oppNet.disconnectedAt) {
-      setDisconnectCountdown(null);
-      return;
-    }
-    const updateCountdown = () => {
-      const elapsedSec = Math.floor((Date.now() - (oppNet.disconnectedAt ?? Date.now())) / 1000);
-      setDisconnectCountdown(Math.max(0, 60 - elapsedSec));
-    };
-    updateCountdown();
-    const timer = setInterval(updateCountdown, 1000);
-    return () => clearInterval(timer);
-  }, [game, role, network]);
-
-  useEffect(() => {
-    if (!game || game.status !== "LIVE" || !selfOnline) return;
-    const turnStartedAt = Date.now();
-    const baseWhite = game.whiteTimeMs;
-    const baseBlack = game.blackTimeMs;
-    let flagged = false;
-
-    const timer = setInterval(() => {
-      const elapsed = Date.now() - turnStartedAt;
-      if (game.turn === "w") {
-        const rem = Math.max(0, baseWhite - elapsed);
-        setWhiteMs(rem);
-        if (rem <= 0 && !flagged && game.moves.length > 0) {
-          flagged = true;
-          getChess7Socket().emit("game:flag", { gameId: id, loserColor: "w" });
-        }
-      } else {
-        const rem = Math.max(0, baseBlack - elapsed);
-        setBlackMs(rem);
-        if (rem <= 0 && !flagged && game.moves.length > 0) {
-          flagged = true;
-          getChess7Socket().emit("game:flag", { gameId: id, loserColor: "b" });
-        }
-      }
-    }, 250);
-    return () => clearInterval(timer);
-  }, [game, id, selfOnline]);
+    pendingRef.current = { ply: game.moves.length, move };
+    // Never declare the result locally: only the server decides when a game has ended.
+    accept({
+      ...sync,
+      firstMoveMsLeft: null,
+      state: { ...optimistic, status: "LIVE", incrementSeconds: game.incrementSeconds },
+    });
+    const live = getChess7Socket();
+    if (live.connected) live.emit("game:move", { gameId: id, ply: game.moves.length, ...move });
+  };
 
   const analysisUnlocked = Boolean(
-    game && (game.liveAnalysisEnabled || game.status === "COMPLETED")
+    game && canAnalyzeVariant(game.variant) && (game.liveAnalysisEnabled || game.status === "COMPLETED")
   );
   const analysis = useChessAnalysis(
     game?.moves ?? [],
     11,
     engineMode,
-    analysisUnlocked
+    analysisUnlocked,
+    { initialFen: game?.initialFen }
   );
 
   const curPly = game?.moves.length ?? 0;
@@ -277,6 +389,8 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
   useEffect(() => {
     if (
       savedAnalysis ||
+      !user ||
+      !seated ||
       !game ||
       game.status !== "COMPLETED" ||
       game.moves.length === 0 ||
@@ -295,7 +409,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
         blackCounts: analysis.countsBlack,
       }),
     }).catch(() => {});
-  }, [savedAnalysis, game, id, analysis.progress, analysis.isAnalyzing, analysis.whiteAccuracy, analysis.blackAccuracy, analysis.countsWhite, analysis.countsBlack]);
+  }, [savedAnalysis, user, seated, game, id, analysis.progress, analysis.isAnalyzing, analysis.whiteAccuracy, analysis.blackAccuracy, analysis.countsWhite, analysis.countsBlack]);
 
   const bestArrows = useMemo(() => {
     if (!analysisUnlocked || !showBestArrow || !curEval?.bestMoveUci) return [];
@@ -304,6 +418,30 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
     return [{ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush: "green" }];
   }, [analysisUnlocked, showBestArrow, curEval?.bestMoveUci]);
 
+  const variant = game?.variant ?? "standard";
+  const liveFen = game?.fen ?? "";
+  const legalDests = useMemo(
+    () => (liveFen ? getLegalDestsMap(variant, liveFen) : new Map<string, string[]>()),
+    [variant, liveFen]
+  );
+  const pockets = useMemo(() => getPockets(variant, liveFen), [variant, liveFen]);
+  const dropSquares = useMemo(
+    () => (dropRole ? getDropDests(variant, liveFen, dropRole) : null),
+    [variant, liveFen, dropRole]
+  );
+
+  if (notFound && !game) {
+    return (
+      <div className="mx-auto flex min-h-[60vh] max-w-sm flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-xl font-black text-white">Game not found</h1>
+        <p className="text-sm text-slate-400">This link may be wrong, or the game has been removed.</p>
+        <Link href="/play" className="rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-black text-slate-950">
+          Start a new game
+        </Link>
+      </div>
+    );
+  }
+
   if (!game) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center text-sm text-slate-400">
@@ -311,11 +449,6 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       </div>
     );
   }
-
-  const fmt = (ms: number) => {
-    const s = Math.max(0, Math.floor(ms / 1000));
-    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-  };
 
   const baseOrientation: "white" | "black" = role === "b" ? "black" : "white";
   const orientation: "white" | "black" = flipped
@@ -337,7 +470,19 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
       ? [game.moves[activePly - 1]!.from, game.moves[activePly - 1]!.to]
       : null;
   const liveOpening = detectChessOpening(game.moves);
-  const dests = isSpectator || isViewingHistory ? new Map() : getLegalDestsMap(game.variant, game.fen);
+  const canMove = seated && !isSpectator && !isViewingHistory && game.status === "LIVE";
+  const topColor: Color = orientation === "white" ? "b" : "w";
+  const pocketFor = (c: Color) =>
+    pockets && (
+      <PocketBar
+        color={c}
+        counts={c === "w" ? pockets.white : pockets.black}
+        selected={c === role ? dropRole : null}
+        onSelect={canMove && c === role && game.turn === role ? setDropRole : undefined}
+      />
+    );
+  const isOver = game.status === "COMPLETED" || game.status === "ABORTED";
+  const canAbort = !sync?.tournamentId && game.status === "LIVE" && game.moves.length < 2;
   const socket = getChess7Socket();
   const oppInviteUrl =
     typeof window !== "undefined"
@@ -354,9 +499,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             onSubmit={(e) => {
               e.preventDefault();
               const chosen = guestNameInput.trim() || "Player 7";
-              if (typeof window !== "undefined") {
-                sessionStorage.setItem("chess7_guest_name", chosen);
-              }
+              rememberGuestName(chosen);
               setGuestName(chosen);
               setShowGuestPrompt(false);
             }}
@@ -422,22 +565,21 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             >
               <QrCode className="h-3.5 w-3.5" /> QR
             </button>
+            {seated && (
+              <button
+                type="button"
+                onClick={() => socket.emit("game:abort", { gameId: id })}
+                className="rounded-xl border border-white/15 px-3 py-1.5 font-bold text-slate-200 hover:bg-white/10"
+              >
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-7">
-          {!selfOnline && (
-            <div className="mx-auto max-w-[520px] rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-center text-xs font-bold text-rose-200">
-              ⚠️ Connection to server lost — clock paused on your screen while reconnecting...
-            </div>
-          )}
-          {selfOnline && game.status === "LIVE" && disconnectCountdown !== null && (
-            <div className="mx-auto max-w-[520px] rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-center text-xs font-bold text-amber-200">
-              ⚠️ Opponent ({role === "b" ? game.whiteName : game.blackName}) disconnected — waiting to reconnect (auto-win in {disconnectCountdown}s)
-            </div>
-          )}
           <div className="mx-auto flex max-w-[520px] items-center justify-between rounded-xl bg-white/5 px-4 py-2 text-sm font-bold">
             <div className="flex items-center gap-2">
               <span>{orientation === "white" ? game.blackName : game.whiteName}</span>
@@ -447,10 +589,11 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
               />
             </div>
             <span className="font-mono text-lg text-amber-300">
-              {fmt(orientation === "white" ? blackMs : whiteMs)}
+              {formatClock(orientation === "white" ? blackMs : whiteMs)}
             </span>
           </div>
 
+          {pocketFor(topColor)}
           <div className="mx-auto flex max-w-[520px] items-stretch justify-center gap-2">
             {analysisUnlocked && <AdvantageBar evalPos={curEval} orientation={orientation} />}
             <div className="flex-1">
@@ -459,25 +602,25 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
                 orientation={orientation}
                 turnColor={game.turn === "w" ? "white" : "black"}
                 movableColor={
-                  isSpectator || isViewingHistory || game.status !== "LIVE"
+                  !canMove
                     ? "none"
                     : role === "w"
                       ? "white"
                       : "black"
                 }
-                premovable={!isSpectator && !isViewingHistory}
-                dests={dests}
+                premovable={canMove}
+                dests={legalDests}
+                resetKey={resetKey}
+                dropSquares={canMove ? dropSquares : null}
+                onDropSquare={(to) => dropRole && sendMove({ from: "", to, drop: dropRole })}
                 arrows={bestArrows}
                 lastMove={displayLastMove}
                 checkColor={!isViewingHistory && game.inCheck ? (game.turn === "w" ? "white" : "black") : false}
-                onMove={(from, to, promotion) => {
-                  if (isSpectator || isViewingHistory) return;
-                  setViewPly(null);
-                  socket.emit("game:move", { gameId: id, from, to, promotion });
-                }}
+                onMove={(from, to, promotion) => sendMove({ from, to, promotion })}
               />
             </div>
           </div>
+          {pocketFor(topColor === "w" ? "b" : "w")}
 
           <div className="mx-auto flex max-w-[520px] items-center justify-between rounded-xl bg-white/5 px-4 py-2 text-sm font-bold">
             <div className="flex items-center gap-2">
@@ -491,9 +634,38 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
               />
             </div>
             <span className="font-mono text-lg text-amber-300">
-              {fmt(orientation === "white" ? whiteMs : blackMs)}
+              {formatClock(orientation === "white" ? whiteMs : blackMs)}
             </span>
           </div>
+
+          {/* Notices go below the board, so it never moves under the player's finger. */}
+          {!selfOnline && (
+            <div className="mx-auto max-w-[520px] rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-center text-xs font-bold text-rose-200">
+              ⚠️ Connection lost — reconnecting. Your clock on screen updates as soon as you are back.
+            </div>
+          )}
+          {selfOnline && oppAway && !sync?.paused && (
+            <div className="mx-auto max-w-[520px] rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-center text-xs font-bold text-amber-200">
+              ⚠️ Opponent ({role === "b" ? game.whiteName : game.blackName}) disconnected — waiting to reconnect ({Math.ceil(graceMs / 1000)}s left)
+            </div>
+          )}
+          {sync?.paused && (
+            <div className="mx-auto max-w-[520px] rounded-xl border border-blue-400/40 bg-blue-500/15 px-3 py-2 text-center text-xs font-bold text-blue-200">
+              The server restarted. Clocks are paused until a player returns.
+            </div>
+          )}
+          {game.status === "LIVE" && game.moves.length === 0 && Boolean(sync?.firstMoveMsLeft) && (
+            <div className="mx-auto max-w-[520px] rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-center text-xs font-bold text-slate-200">
+              {role === game.turn ? "Your move" : `Waiting for ${game.turn === "w" ? game.whiteName : game.blackName}`}{" "}
+              — {Math.ceil(firstMoveMs / 1000)}s to play the first move
+            </div>
+          )}
+          {notice && (
+            <div role="status" className="mx-auto max-w-[520px] rounded-xl bg-rose-500/20 px-3 py-2 text-center text-xs font-bold text-rose-200">
+              {notice}
+            </div>
+          )}
+          <CoachSlot />
         </div>
 
         <div className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.03] p-5 lg:col-span-5">
@@ -557,6 +729,7 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             analysis={analysis}
             currentPly={curPly}
             locked={!analysisUnlocked}
+            unavailable={!canAnalyzeVariant(game.variant)}
             engineMode={engineMode}
             onEngineModeChange={setEngineMode}
             showBestArrow={showBestArrow}
@@ -569,17 +742,63 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             </div>
           )}
 
-          {game.status === "COMPLETED" && (
-            <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-3 text-center">
-              <div className="text-2xl font-black text-amber-300">{game.result}</div>
+          {isOver && (
+            <div data-testid="game-result" className="rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-3 text-center">
+              <div className="text-2xl font-black text-amber-300">{game.status === "ABORTED" ? "Aborted" : game.result}</div>
               <div className="text-xs font-bold text-emerald-200">{game.resultReason}</div>
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                <Link
-                  href={`/analysis?pgn=${encodeURIComponent(game.pgn)}`}
-                  className="inline-block rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
-                >
-                  Full Stockfish Analysis →
+              {ratingChange && (
+                <div className="mt-1 text-xs font-bold text-slate-200">
+                  {(["w", "b"] as const).map((c) => {
+                    const { before, after } = ratingChange[c];
+                    return (
+                      <span key={c} className="mx-1.5 inline-block">
+                        {c === "w" ? game.whiteName : game.blackName} {after} ({after >= before ? "+" : ""}
+                        {after - before})
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {seated && !sync?.tournamentId && !/Challenge cancelled/.test(game.resultReason ?? "") && (
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    disabled={rematchFrom === role}
+                    onClick={() => {
+                      setRematchFrom((cur) => cur ?? (role as Color));
+                      socket.emit("game:rematch", { gameId: id });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-4 py-1.5 text-xs font-black text-slate-950 disabled:opacity-60"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {rematchFrom === role
+                      ? "Rematch offered..."
+                      : rematchFrom
+                        ? "Accept Rematch"
+                        : "Rematch"}
+                  </button>
+                  <Link
+                    href="/play"
+                    className="inline-flex items-center rounded-xl border border-white/15 bg-white/10 px-4 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                  >
+                    New Game
+                  </Link>
+                </div>
+              )}
+              {sync?.tournamentId && (
+                <Link href="/tournaments" className="mt-2 inline-block text-xs font-bold text-amber-300 underline">
+                  Back to tournament standings
                 </Link>
+              )}
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                {canAnalyzeVariant(game.variant) && game.moves.length > 0 && (
+                  <Link
+                    href={`/analysis?pgn=${encodeURIComponent(buildGamePgn(game))}`}
+                    className="inline-block rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
+                  >
+                    Full Stockfish Analysis →
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowShareModal(true)}
@@ -594,13 +813,22 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
           {!isSpectator && drawOfferedBy && drawOfferedBy !== role && game.status === "LIVE" && (
             <div className="flex items-center justify-between rounded-xl bg-blue-500/20 px-3 py-2 text-xs">
               <span className="font-bold text-blue-200">Opponent offered a draw</span>
-              <button
-                type="button"
-                onClick={() => socket.emit("game:draw_accept", { gameId: id })}
-                className="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950"
-              >
-                Accept ½-½
-              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => socket.emit("game:draw_accept", { gameId: id })}
+                  className="rounded-lg bg-emerald-500 px-3 py-1 font-black text-slate-950"
+                >
+                  Accept ½-½
+                </button>
+                <button
+                  type="button"
+                  onClick={() => socket.emit("game:draw_decline", { gameId: id })}
+                  className="rounded-lg bg-white/10 px-2.5 py-1 font-bold text-slate-200"
+                >
+                  Decline
+                </button>
+              </div>
             </div>
           )}
 
@@ -626,31 +854,49 @@ export default function LiveGamePage({ params }: { params: Promise<{ id: string 
             </div>
           )}
 
-          {!isSpectator && game.status === "LIVE" && (
+          {seated && game.status === "LIVE" && (
             <div className="flex flex-wrap gap-2">
               {game.allowTakeback && game.moves.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => socket.emit("game:takeback_request", { gameId: id, color: role })}
+                  disabled={takebackRequestedBy === role}
+                  onClick={() => socket.emit("game:takeback_request", { gameId: id })}
                   className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-cyan-400/30 bg-cyan-500/15 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
                 >
-                  <Undo2 className="h-3.5 w-3.5" /> Takeback
+                  <Undo2 className="h-3.5 w-3.5" /> {takebackRequestedBy === role ? "Takeback Requested" : "Takeback"}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => socket.emit("game:draw_offer", { gameId: id, color: role })}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold hover:bg-white/20"
+                disabled={drawOfferedBy === role}
+                onClick={() => socket.emit("game:draw_offer", { gameId: id })}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold hover:bg-white/20 disabled:opacity-60"
               >
-                <Handshake className="h-3.5 w-3.5" /> Offer Draw
+                <Handshake className="h-3.5 w-3.5" /> {drawOfferedBy === role ? "Draw Offered" : "Offer Draw"}
               </button>
-              <button
-                type="button"
-                onClick={() => socket.emit("game:resign", { gameId: id, color: role })}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-red-500/20 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30"
-              >
-                <Flag className="h-3.5 w-3.5" /> Resign
-              </button>
+              {canAbort ? (
+                <button
+                  type="button"
+                  onClick={() => socket.emit("game:abort", { gameId: id })}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-red-500/20 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30"
+                >
+                  <X className="h-3.5 w-3.5" /> Abort
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmResign) socket.emit("game:resign", { gameId: id });
+                    setConfirmResign(!confirmResign);
+                  }}
+                  onBlur={() => setConfirmResign(false)}
+                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold ${
+                    confirmResign ? "bg-red-500 text-white" : "bg-red-500/20 text-red-300 hover:bg-red-500/30"
+                  }`}
+                >
+                  <Flag className="h-3.5 w-3.5" /> {confirmResign ? "Tap again to resign" : "Resign"}
+                </button>
+              )}
             </div>
           )}
 

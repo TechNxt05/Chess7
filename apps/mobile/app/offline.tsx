@@ -16,7 +16,8 @@ import { triggerMobileFeedback } from "../src/lib/mobileSound";
 
 export default function OfflineGameScreen() {
   const router = useRouter();
-  const [fen, setFen] = useState(new Chess().fen());
+  // The whole game, not just the position: repetition draws, sharing and analysis need the moves.
+  const [moves, setMoves] = useState<string[]>([]);
   const [mode, setMode] = useState<"bot" | "pass">("bot");
   const [botLevel, setBotLevel] = useState<MobileBotLevel>("CLUB");
   const [humanColor, setHumanColor] = useState<"w" | "b">("w");
@@ -24,11 +25,16 @@ export default function OfflineGameScreen() {
   const [badge, setBadge] = useState<MobileSquareBadge | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
 
-  const chess = useMemo(() => new Chess(fen), [fen]);
+  const chess = useMemo(() => {
+    const game = new Chess();
+    for (const san of moves) game.move(san);
+    return game;
+  }, [moves]);
+  const fen = chess.fen();
   const dests = useMemo(() => getLegalDestsMap("standard", fen), [fen]);
 
   const applyAndBadge = (next: Chess, from: string, to: string, san: string, captured?: string) => {
-    setFen(next.fen());
+    setMoves(next.history());
     setLastMove([from, to]);
     if (next.isCheckmate()) {
       setBadge({ square: to, symbol: "★", bgColor: "#81b64c" });
@@ -50,7 +56,8 @@ export default function OfflineGameScreen() {
     const timer = setTimeout(() => {
       const botMove = pickOfflineBotMove(fen, botLevel);
       if (!botMove) return;
-      const next = new Chess(fen);
+      const next = new Chess();
+      next.loadPgn(chess.pgn());
       const m = next.move(botMove);
       if (m) {
         applyAndBadge(next, m.from, m.to, m.san, m.captured);
@@ -62,7 +69,8 @@ export default function OfflineGameScreen() {
   const onMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
     if (chess.isGameOver()) return;
     if (mode === "bot" && chess.turn() !== humanColor) return;
-    const next = new Chess(fen);
+    const next = new Chess();
+    next.loadPgn(chess.pgn());
     try {
       const m = next.move({ from, to, promotion: promotion ?? "q" });
       if (!m) return;
@@ -74,7 +82,7 @@ export default function OfflineGameScreen() {
 
   const resetGame = (newColor = humanColor) => {
     setHumanColor(newColor);
-    setFen(new Chess().fen());
+    setMoves([]);
     setLastMove(null);
     setBadge(null);
   };

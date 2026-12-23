@@ -1,20 +1,37 @@
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import jwt from "jsonwebtoken";
 import type { FastifyRequest } from "fastify";
 
-const JWT_SECRET = process.env.JWT_SECRET || "chess7-dev-secret-change-in-prod";
-
-export function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
+function resolveJwtSecret(): string {
+  const configured = process.env.JWT_SECRET?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") {
+    // A publicly known default would let anyone forge a login, so use a one-off secret instead.
+    console.warn(
+      "[auth] JWT_SECRET is not set. Using a temporary secret: everyone is signed out on each restart."
+    );
+    return crypto.randomBytes(48).toString("hex");
+  }
+  return "chess7-dev-secret-change-in-prod";
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+const JWT_SECRET = resolveJwtSecret();
+
+// The async form keeps live games responsive: scryptSync blocks the event loop for every login.
+const scrypt = promisify(crypto.scrypt) as (pw: string, salt: string, len: number) => Promise<Buffer>;
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return `${salt}:${(await scrypt(password, salt, 64)).toString("hex")}`;
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [salt, hash] = stored.split(":");
   if (!salt || !hash) return false;
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
-  return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(derived, "hex"));
+  const expected = Buffer.from(hash, "hex");
+  const derived = await scrypt(password, salt, 64);
+  return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
 }
 
 export interface TokenPayload {
@@ -26,9 +43,13 @@ export function signToken(payload: TokenPayload): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "30d" });
 }
 
-export function verifyToken(token: string): TokenPayload | null {
+export function verifyToken(token: unknown): TokenPayload | null {
+  if (typeof token !== "string") return null;
   try {
-    return jwt.verify(token, JWT_SECRET) as TokenPayload;
+    const decoded = jwt.verify(token, JWT_SECRET) as Partial<TokenPayload>;
+    return decoded.userId && decoded.username
+      ? { userId: decoded.userId, username: decoded.username }
+      : null;
   } catch {
     return null;
   }

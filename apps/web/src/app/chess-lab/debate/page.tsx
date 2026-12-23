@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { runAiDebate, type DebateRecord } from "@/lib/aiDebate";
-import { apiFetch } from "@/lib/api";
+import { analyzeWithLabModel, isAvailable, useLabAvailability } from "@/lib/labBattle";
 import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -30,8 +30,10 @@ const PRESETS = [
   { label: "Tactical Sacrifice", fen: "r1bq1rk1/ppp2ppp/2n2n2/3pp3/1bP5/2NP1NP1/PP2PPBP/R1BQ1RK1 w - - 0 8" },
 ];
 
-const DEBATE_MODELS: Array<{ id: LabModelId; label: string }> = [
+const DEBATE_MODELS: Array<{ id: string; label: string }> = [
   { id: "stockfish-wasm", label: "Stockfish 19 (WASM)" },
+  { id: "stockfish-wasm:5", label: "Stockfish 19 (Skill 5)" },
+  { id: "stockfish-wasm:0", label: "Stockfish 19 (Skill 0)" },
   { id: "lichess-cloud", label: "Lichess Cloud" },
   { id: "laya", label: "Laya (Decision)" },
   { id: "jev", label: "Jev (System-1)" },
@@ -43,12 +45,12 @@ const DEBATE_MODELS: Array<{ id: LabModelId; label: string }> = [
 export default function AiDebateArenaPage() {
   const [fen, setFen] = useState(PRESETS[1]!.fen);
   const [fenInput, setFenInput] = useState(PRESETS[1]!.fen);
-  const [selectedModels, setSelectedModels] = useState<LabModelId[]>([
+  const [selectedModels, setSelectedModels] = useState<string[]>([
     "stockfish-wasm",
+    "stockfish-wasm:0",
     "lichess-cloud",
-    "laya",
-    "maia",
   ]);
+  const health = useLabAvailability();
   const [running, setRunning] = useState(false);
   const [record, setRecord] = useState<DebateRecord | null>(null);
   const [history, setHistory] = useState<DebateRecord[]>([]);
@@ -74,7 +76,7 @@ export default function AiDebateArenaPage() {
 
   const dests = useMemo(() => getLegalDestsMap("standard", fen), [fen]);
 
-  const toggleModel = (id: LabModelId) => {
+  const toggleModel = (id: string) => {
     setSelectedModels((prev) =>
       prev.includes(id) ? (prev.length > 1 ? prev.filter((m) => m !== id) : prev) : [...prev, id]
     );
@@ -87,6 +89,7 @@ export default function AiDebateArenaPage() {
       if (m) {
         setFen(next.fen());
         setFenInput(next.fen());
+        setRecord(null);
       }
     } catch {
       // ignore
@@ -101,32 +104,32 @@ export default function AiDebateArenaPage() {
     try {
       const debate = await runAiDebate({
         fen,
-        modelIds: selectedModels,
-        analyzeModelsFn: async (targetFen, ids) => {
-          const out: LabModelAnalysisResult[] = [];
-          const serverIds = ids.filter((id) => id !== "stockfish-wasm");
-
-          const [wasmRes, serverRes] = await Promise.all([
-            ids.includes("stockfish-wasm")
-              ? runBrowserStockfishLab({ fen: targetFen, movetimeMs: 700, multiPv: 3 })
-              : Promise.resolve(null),
-            serverIds.length > 0
-              ? apiFetch<{ results: LabModelAnalysisResult[] }>("/api/lab/analyze", {
-                  method: "POST",
-                  body: JSON.stringify({
-                    fen: targetFen,
-                    modelIds: serverIds,
-                    movetimeMs: 700,
-                    multiPv: 3,
-                  }),
-                }).catch(() => ({ results: [] as LabModelAnalysisResult[] }))
-              : Promise.resolve({ results: [] as LabModelAnalysisResult[] }),
-          ]);
-
-          if (wasmRes) out.push(wasmRes);
-          out.push(...(serverRes.results ?? []));
-          return out;
-        },
+        modelIds: selectedModels as LabModelId[],
+        analyzeModelsFn: (targetFen, ids) =>
+          Promise.all(
+            ids.map((id) =>
+              analyzeWithLabModel(id, { fen: targetFen, movetimeMs: 700, multiPv: 3 }).catch(
+                (err): LabModelAnalysisResult => ({
+                  modelId: id,
+                  modelName: id,
+                  category: "SEARCH_ENGINE",
+                  status: "ERROR",
+                  selectedMoveUci: null,
+                  selectedMoveSan: null,
+                  candidates: [],
+                  cp: null,
+                  mate: null,
+                  winPctWhite: null,
+                  depth: null,
+                  nodes: null,
+                  nps: null,
+                  latencyMs: 0,
+                  costUsd: null,
+                  error: err instanceof Error ? err.message : "No answer from the server",
+                })
+              )
+            )
+          ),
         verifyEngineFn: (targetFen) =>
           runBrowserStockfishLab({ fen: targetFen, movetimeMs: 1100, multiPv: 4 }),
       });
@@ -222,6 +225,7 @@ export default function AiDebateArenaPage() {
                 onClick={() => {
                   setFen(p.fen);
                   setFenInput(p.fen);
+                  setRecord(null);
                 }}
                 className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/20"
               >
@@ -240,8 +244,10 @@ export default function AiDebateArenaPage() {
               type="button"
               onClick={() => {
                 try {
-                  new Chess(fenInput);
-                  setFen(fenInput);
+                  const loaded = new Chess(fenInput.trim()).fen();
+                  setFen(loaded);
+                  setFenInput(loaded);
+                  setRecord(null);
                   setError(null);
                 } catch {
                   setError("Invalid FEN");
@@ -260,16 +266,20 @@ export default function AiDebateArenaPage() {
             <div className="flex flex-wrap gap-1.5">
               {DEBATE_MODELS.map((m) => {
                 const active = selectedModels.includes(m.id);
+                const available = isAvailable(m.id, health);
                 return (
                   <button
                     key={m.id}
                     type="button"
+                    disabled={!available}
+                    title={health?.[m.id]?.reason}
                     onClick={() => toggleModel(m.id)}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    className={`disabled:cursor-not-allowed disabled:opacity-50 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                       active ? "bg-cyan-400 text-slate-950" : "bg-white/10 text-slate-300"
                     }`}
                   >
                     {m.label}
+                    {!available && " (not set up)"}
                   </button>
                 );
               })}
@@ -329,7 +339,9 @@ export default function AiDebateArenaPage() {
                 </div>
                 <div className="mt-2 text-slate-200">
                   Verified Best: <b className="text-white">{record.finalSummary.bestMoveSan ?? "—"}</b>{" "}
-                  (cp: {record.finalSummary.cp ?? "—"}, depth: {record.finalSummary.depth ?? "—"})
+                  ({record.finalSummary.mate !== null
+                    ? `mate in ${Math.abs(record.finalSummary.mate)}`
+                    : `cp: ${record.finalSummary.cp ?? "—"}`}, depth: {record.finalSummary.depth ?? "—"})
                   {record.finalSummary.pvSan.length > 0 && (
                     <span className="ml-2 font-mono text-slate-400">
                       PV: {record.finalSummary.pvSan.slice(0, 5).join(" ")}
@@ -380,7 +392,8 @@ export default function AiDebateArenaPage() {
                     <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
                       {p.engineEval && (
                         <span className="rounded-lg bg-amber-400/10 px-2.5 py-1 text-amber-300">
-                          Engine Eval: {p.engineEval.cp ?? "—"} cp (d{p.engineEval.depth ?? "?"})
+                          Engine Eval:{" "}
+                          {p.engineEval.mate !== null ? `M${p.engineEval.mate}` : `${p.engineEval.cp ?? "—"} cp`} (d{p.engineEval.depth ?? "?"})
                         </span>
                       )}
                       {p.humanPrediction && (

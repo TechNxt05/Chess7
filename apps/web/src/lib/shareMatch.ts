@@ -1,4 +1,4 @@
-import { Chess } from "chess.js";
+import { parseFenPieces } from "@chess7/chess-engine";
 
 export interface ShareMoveItem {
   ply: number;
@@ -97,7 +97,8 @@ export function buildEmbedIframeSnippet(opts: {
   width?: number;
   height?: number;
 }): string {
-  const url = new URL(opts.shareUrl);
+  // While rendering on the server there is no page address yet, only a path.
+  const url = new URL(opts.shareUrl, "https://chess7-one.vercel.app");
   if (opts.orientation) url.searchParams.set("orientation", opts.orientation);
   if (opts.coordinates === false) url.searchParams.set("coords", "0");
   if (opts.puzzleMode) url.searchParams.set("puzzle", "1");
@@ -163,13 +164,8 @@ export function drawChessDiagramOnCanvas(
     ctx.textAlign = "left";
   }
 
-  let chess: Chess;
-  try {
-    chess = new Chess(opts.fen);
-  } catch {
-    chess = new Chess();
-  }
-  const board = chess.board();
+  // Reads the placement only, so every variant works (reserves, no kings, extra pawns...).
+  const pieces = parseFenPieces(opts.fen);
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
@@ -195,7 +191,7 @@ export function drawChessDiagramOnCanvas(
         if (r === 7) ctx.fillText(String.fromCharCode(97 + boardC), x + sq - 12, y + sq - 5);
       }
 
-      const piece = board[boardR]?.[boardC];
+      const piece = pieces.get(sqName);
       if (piece) {
         const key = `${piece.color}${piece.type}`;
         ctx.font = `${Math.round(sq * 0.74)}px serif`;

@@ -95,26 +95,35 @@ export default function FriendsPage() {
     }
   };
 
-  const handleRespond = async (id: string, action: "accept" | "decline") => {
-    await apiFetch(`/api/friends/${id}/respond`, {
-      method: "POST",
-      body: JSON.stringify({ action }),
-    });
-    void loadAll();
+  const attempt = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    }
   };
 
-  const handleRemove = async (id: string) => {
-    await apiFetch(`/api/friends/${id}`, { method: "DELETE" });
-    void loadAll();
-  };
-
-  const handleGenerateFriendLink = async () => {
-    const res = await apiFetch<{ code: string; path: string }>("/api/friends/link", {
-      method: "POST",
+  const handleRespond = (id: string, action: "accept" | "decline") =>
+    attempt(async () => {
+      await apiFetch(`/api/friends/${id}/respond`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      await loadAll();
     });
-    const fullUrl = `${window.location.origin}${res.path}`;
-    setFriendLink(fullUrl);
-  };
+
+  const handleRemove = (id: string) =>
+    attempt(async () => {
+      await apiFetch(`/api/friends/${id}`, { method: "DELETE" });
+      await loadAll();
+    });
+
+  const handleGenerateFriendLink = () =>
+    attempt(async () => {
+      const res = await apiFetch<{ code: string; path: string }>("/api/friends/link", { method: "POST" });
+      setFriendLink(`${window.location.origin}${res.path}`);
+    });
 
   const handleShareLink = async (url: string) => {
     if (navigator.share) {

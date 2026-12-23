@@ -6,7 +6,8 @@
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm --filter @chess7/shared-types build && pnpm --filter @chess7/chess-engine build && pnpm --filter @chess7/engine-adapters build && pnpm --filter @chess7/decision-models build && pnpm --filter @chess7/evaluation build && pnpm --filter @chess7/benchmarking build && pnpm --filter @chess7/ai-orchestrator build && pnpm --filter @chess7/engine-worker build && pnpm --filter @chess7/api build && pnpm --filter @chess7/web build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @chess7/chess-engine test && pnpm --filter @chess7/engine-adapters test && pnpm --filter @chess7/decision-models test && pnpm --filter @chess7/evaluation test && pnpm --filter @chess7/benchmarking test && pnpm --filter @chess7/ai-orchestrator test",
+    "test": "pnpm --filter @chess7/chess-engine test && pnpm --filter @chess7/engine-adapters test && pnpm --filter @chess7/decision-models test && pnpm --filter @chess7/evaluation test && pnpm --filter @chess7/benchmarking test && pnpm --filter @chess7/ai-orchestrator test && pnpm --filter @chess7/api test && pnpm --filter @chess7/web exec vitest run",
+    "build:api": "pnpm --filter \"./packages/*\" build && pnpm --filter @chess7/api build",
     "test:e2e": "playwright test"
   },
   "engines": {

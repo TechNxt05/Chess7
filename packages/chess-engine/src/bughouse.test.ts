@@ -53,3 +53,15 @@ describe("Bughouse dual-board rules", () => {
     expect(legal.dropDests.bishop).toContain("e5");
   });
 });
+
+describe("Bughouse castling", () => {
+  const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1";
+  const play = (fen: string, from: string, to: string) =>
+    applyBughouseMove({ sourceFen: fen, partnerFen: start, move: { kind: "normal", from, to } })!;
+
+  it("castling onto the rook does not send that rook to the partner", () => {
+    const r = play("4k3/8/8/8/8/8/8/4K2R[] w K - 0 1", "e1", "h1");
+    expect(r.san).toBe("O-O");
+    expect(r.transferredRole).toBeNull();
+  });
+});

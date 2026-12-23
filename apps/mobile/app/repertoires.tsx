@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
@@ -20,10 +20,10 @@ interface RepertoireSummary {
 
 interface RepertoireCard {
   id: string;
-  fen: string;
+  fenBefore: string;
   expectedUci: string;
   expectedSan: string;
-  promptSan?: string;
+  lineLabel?: string;
 }
 
 export default function MobileRepertoiresScreen() {
@@ -35,6 +35,11 @@ export default function MobileRepertoiresScreen() {
   const [badge, setBadge] = useState<MobileSquareBadge | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The card already answered (or missed): a card counts once, and only its first try. */
+  const [done, setDone] = useState(false);
+  const missedRef = useRef<string | null>(null);
+  const advanceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(advanceRef.current), []);
 
   const loadList = useCallback(async () => {
     if (!user) return;
@@ -54,12 +59,16 @@ export default function MobileRepertoiresScreen() {
     setError(null);
     setFeedback(null);
     setBadge(null);
+    setDone(false);
+    missedRef.current = null;
+    clearTimeout(advanceRef.current);
     try {
       const res = await apiFetch<{ cards: RepertoireCard[] }>(
         `/api/repertoires/${encodeURIComponent(rep.id)}/quiz${all ? "?all=1" : ""}`
       );
       setActiveRep(rep);
       setCards(res.cards ?? []);
+      if (!res.cards?.length) setError("No cards are due right now. Try Practice All.");
       setCardIdx(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load quiz cards");
@@ -68,12 +77,13 @@ export default function MobileRepertoiresScreen() {
 
   const currentCard = cards[cardIdx] ?? null;
   const dests = useMemo(
-    () => (currentCard ? getLegalDestsMap("standard", currentCard.fen) : new Map<string, string[]>()),
+    () => (currentCard ? getLegalDestsMap("standard", currentCard.fenBefore) : new Map<string, string[]>()),
     [currentCard]
   );
 
   const handleMove = async (from: string, to: string, promotion?: string) => {
-    if (!currentCard) return;
+    if (!currentCard || done) return;
+    const firstTry = missedRef.current !== currentCard.id;
     const uci = `${from}${to}${promotion ?? ""}`;
     const expected = currentCard.expectedUci.toLowerCase();
     const isCorrect =
@@ -83,11 +93,14 @@ export default function MobileRepertoiresScreen() {
       setBadge({ square: to, symbol: "✓", bgColor: "#81b64c" });
       setFeedback(`Correct! ${currentCard.expectedSan}`);
       triggerMobileFeedback("capture");
-      await apiFetch(`/api/repertoires/cards/${encodeURIComponent(currentCard.id)}/review`, {
+      setDone(true);
+      if (firstTry) void apiFetch(`/api/repertoires/cards/${encodeURIComponent(currentCard.id)}/review`, {
         method: "POST",
         body: JSON.stringify({ recalled: true, quality: 4 }),
       }).catch(() => {});
-      setTimeout(() => {
+      missedRef.current = null;
+      advanceRef.current = setTimeout(() => {
+        setDone(false);
         setBadge(null);
         setFeedback(null);
         if (cardIdx + 1 < cards.length) {
@@ -100,8 +113,9 @@ export default function MobileRepertoiresScreen() {
     } else {
       setBadge({ square: to, symbol: "✕", bgColor: "#e11d48" });
       setFeedback(`Try again — expected ${currentCard.expectedSan}`);
-      triggerMobileFeedback("check");
-      await apiFetch(`/api/repertoires/cards/${encodeURIComponent(currentCard.id)}/review`, {
+      triggerMobileFeedback("wrong");
+      missedRef.current = currentCard.id;
+      if (firstTry) await apiFetch(`/api/repertoires/cards/${encodeURIComponent(currentCard.id)}/review`, {
         method: "POST",
         body: JSON.stringify({ recalled: false, quality: 1 }),
       }).catch(() => {});
@@ -130,11 +144,11 @@ export default function MobileRepertoiresScreen() {
               Card {cardIdx + 1}/{cards.length}
             </Text>
           </View>
-          {currentCard.promptSan && (
-            <Text style={styles.sub}>Opponent played: {currentCard.promptSan}</Text>
+          {currentCard.lineLabel && (
+            <Text style={styles.sub}>{currentCard.lineLabel}</Text>
           )}
           <MobileBoard
-            fen={currentCard.fen}
+            fen={currentCard.fenBefore}
             orientation={activeRep.side === "b" ? "black" : "white"}
             movableColor={activeRep.side === "b" ? "black" : "white"}
             dests={dests}
@@ -142,7 +156,10 @@ export default function MobileRepertoiresScreen() {
             onMove={(f, t, p) => void handleMove(f, t, p)}
           />
           {feedback && <Text style={styles.feedback}>{feedback}</Text>}
-          <TouchableOpacity style={styles.btnSec} onPress={() => setCards([])}>
+          <TouchableOpacity style={styles.btnSec} onPress={() => {
+              clearTimeout(advanceRef.current);
+              setCards([]);
+            }}>
             <Text style={styles.btnSecText}>Back to Repertoires</Text>
           </TouchableOpacity>
         </View>

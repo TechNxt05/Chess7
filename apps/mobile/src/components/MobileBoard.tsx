@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
-  Dimensions,
   Image,
   Modal,
   PanResponder,
@@ -9,9 +8,10 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
   type ImageSourcePropType,
 } from "react-native";
-import { Chess, type Square } from "chess.js";
+import { getLegalDestsMap, parseFenPieces, toStandardCastlingUci } from "@chess7/chess-engine";
 import { useMobileAuth } from "../context/AuthContext";
 import { triggerMobileFeedback } from "../lib/mobileSound";
 import { getMobileBoardTheme } from "../lib/mobileThemes";
@@ -68,6 +68,9 @@ interface MobileBoardProps {
   allowPremove?: boolean;
   premove?: MobilePremove | null;
   onPremove?: (premove: MobilePremove | null) => void;
+  /** Squares where the piece chosen from the pocket may be dropped. Tapping one calls onDropSquare. */
+  dropSquares?: string[] | null;
+  onDropSquare?: (square: string) => void;
   onMove?: (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => void;
 }
 
@@ -81,13 +84,15 @@ export function MobileBoard({
   allowPremove = false,
   premove = null,
   onPremove,
+  dropSquares = null,
+  onDropSquare,
   onMove,
 }: MobileBoardProps) {
   const { preferredTheme, preferredPieceSet } = useMobileAuth();
   const theme = getMobileBoardTheme(preferredTheme);
   const useReal3D = preferredPieceSet === "real_chaturanga" || preferredPieceSet === "royal_3d";
 
-  const boardSize = Math.min(Dimensions.get("window").width - 32, 420);
+  const boardSize = Math.min(useWindowDimensions().width - 32, 420);
   const sqSize = boardSize / 8;
   const flipped = orientation === "black";
 
@@ -102,8 +107,9 @@ export function MobileBoard({
 
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
+  const lastMoveKey = lastMove?.join("") ?? "";
   useEffect(() => {
-    if (!lastMove) return;
+    if (!lastMoveKey) return;
     pulseAnim.setValue(0.82);
     Animated.spring(pulseAnim, {
       toValue: 1,
@@ -111,61 +117,65 @@ export function MobileBoard({
       tension: 120,
       useNativeDriver: true,
     }).start();
-  }, [lastMove, pulseAnim]);
+  }, [lastMoveKey, pulseAnim]);
 
-  const chess = useMemo(() => {
-    try {
-      return new Chess(fen);
-    } catch {
-      return new Chess();
-    }
-  }, [fen]);
+  // Read straight from the FEN: chess.js refuses positions that are normal in the variants
+  // (pockets, no king, a horde of pawns).
+  const pieces = useMemo(() => parseFenPieces(fen), [fen]);
+  const turn = fen.split(" ")[1] === "b" ? "b" : "w";
+  const legal = useMemo(() => dests ?? getLegalDestsMap("standard", fen), [dests, fen]);
+
+  // A new position makes a half-finished selection or promotion choice meaningless.
+  useEffect(() => {
+    setPendingPromo((p) => (p && !p.isPremove ? null : p));
+    setSelectedSq((sq) => (sq && pieces.has(sq) ? sq : null));
+  }, [pieces]);
 
   const isMyTurn =
     movableColor === "both" ||
-    (movableColor === "white" && chess.turn() === "w") ||
-    (movableColor === "black" && chess.turn() === "b");
+    (movableColor === "white" && turn === "w") ||
+    (movableColor === "black" && turn === "b");
 
   const legalTargets = useMemo(() => {
     if (!selectedSq || movableColor === "none" || !isMyTurn) return new Set<string>();
-    if (dests) return new Set(dests.get(selectedSq) ?? []);
-    const moves = chess.moves({ square: selectedSq as Square, verbose: true });
-    return new Set(moves.map((m) => m.to));
-  }, [chess, dests, isMyTurn, movableColor, selectedSq]);
+    return new Set(legal.get(selectedSq) ?? []);
+  }, [legal, isMyTurn, movableColor, selectedSq]);
+  const dropTargets = useMemo(() => new Set(dropSquares ?? []), [dropSquares]);
 
   const canMoveSquare = (sq: string): boolean => {
     if (movableColor === "none") return false;
-    const p = chess.get(sq as Square);
+    const p = pieces.get(sq);
     if (!p) return false;
     if (movableColor === "white" && p.color !== "w") return false;
     if (movableColor === "black" && p.color !== "b") return false;
-    return p.color === chess.turn();
+    return p.color === turn;
   };
 
   const canPremoveSquare = (sq: string): boolean => {
     if (!allowPremove || movableColor === "none" || movableColor === "both" || isMyTurn) return false;
-    const p = chess.get(sq as Square);
+    const p = pieces.get(sq);
     if (!p) return false;
     if (movableColor === "white") return p.color === "w";
     if (movableColor === "black") return p.color === "b";
     return false;
   };
 
-  const tryCommitMove = (from: string, to: string): boolean => {
+  const tryCommitMove = (from: string, target: string): boolean => {
     if (!onMove) return false;
-    const allowed = dests
-      ? (dests.get(from) ?? []).includes(to)
-      : chess.moves({ square: from as Square, verbose: true }).some((m) => m.to === to);
-    if (!allowed) return false;
+    const targets = legal.get(from) ?? [];
+    if (!targets.includes(target)) return false;
+    // Castling can be played onto the rook too; report the usual king move when there is one.
+    const usual = toStandardCastlingUci(fen, `${from}${target}`).slice(2, 4);
+    const to = targets.includes(usual) ? usual : target;
 
-    const p = chess.get(from as Square);
+    const p = pieces.get(from);
     const isPromo =
       p?.type === "p" && ((p.color === "w" && to[1] === "8") || (p.color === "b" && to[1] === "1"));
     if (isPromo) {
       setPendingPromo({ from, to });
       return true;
     }
-    const targetPiece = chess.get(to as Square);
+    const targetPiece = pieces.get(to);
     triggerMobileFeedback(targetPiece ? "capture" : "move");
     onMove(from, to);
     setSelectedSq(null);
@@ -174,7 +184,7 @@ export function MobileBoard({
 
   const tryQueuePremove = (from: string, to: string): boolean => {
     if (!allowPremove || !onPremove || from === to) return false;
-    const p = chess.get(from as Square);
+    const p = pieces.get(from);
     if (!p) return false;
     const isPromo =
       p.type === "p" && ((p.color === "w" && to[1] === "8") || (p.color === "b" && to[1] === "1"));
@@ -200,10 +210,11 @@ export function MobileBoard({
   const stateRef = useRef({
     selectedSq,
     legalTargets,
-    chess,
-    movableColor,
-    flipped,
-    sqSize,
+    pieces,
+    dropTargets,
+    onDropSquare,
+    posToSquare,
+    interactive: movableColor !== "none",
     isMyTurn,
     allowPremove,
     premove,
@@ -216,10 +227,11 @@ export function MobileBoard({
   stateRef.current = {
     selectedSq,
     legalTargets,
-    chess,
-    movableColor,
-    flipped,
-    sqSize,
+    pieces,
+    dropTargets,
+    onDropSquare,
+    posToSquare,
+    interactive: movableColor !== "none",
     isMyTurn,
     allowPremove,
     premove,
@@ -239,16 +251,26 @@ export function MobileBoard({
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      // A board nobody can move on should let the page scroll.
+      onStartShouldSetPanResponder: () => stateRef.current.interactive,
+      onMoveShouldSetPanResponder: () => stateRef.current.interactive,
+      // Keep the drag when the surrounding page would like to scroll instead.
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderTerminate: () => {
+        setDragging(null);
+        setSelectedSq(null);
+      },
       onPanResponderGrant: (evt) => {
         const { locationX, locationY } = evt.nativeEvent;
-        const sq = posToSquare(locationX, locationY);
+        // This handler is created once, so everything that changes is read through stateRef.
+        const sq = stateRef.current.posToSquare(locationX, locationY);
         dragStartRef.current = { sq, x: locationX, y: locationY, moved: false };
         if (!sq) return;
         const st = stateRef.current;
+        // A second tap on a target belongs to the piece already chosen.
+        if (st.dropTargets.has(sq) || (st.selectedSq && st.legalTargets.has(sq))) return;
         if (st.canMoveSquare(sq) || st.canPremoveSquare(sq)) {
-          const p = st.chess.get(sq as Square);
+          const p = st.pieces.get(sq);
           if (p) {
             setSelectedSq(sq);
             setDragging({
@@ -271,7 +293,7 @@ export function MobileBoard({
       },
       onPanResponderRelease: (evt) => {
         const { locationX, locationY } = evt.nativeEvent;
-        const dropSq = posToSquare(locationX, locationY);
+        const dropSq = stateRef.current.posToSquare(locationX, locationY);
         const startSq = dragStartRef.current.sq;
         const wasDrag = dragStartRef.current.moved;
         setDragging(null);
@@ -290,6 +312,12 @@ export function MobileBoard({
           } else if (st.allowPremove && st.canPremoveSquare(startSq)) {
             st.tryQueuePremove(startSq, dropSq);
           }
+          return;
+        }
+
+        if (st.dropTargets.has(dropSq)) {
+          st.onDropSquare?.(dropSq);
+          setSelectedSq(null);
           return;
         }
 
@@ -333,15 +361,16 @@ export function MobileBoard({
         {...panResponder.panHandlers}
         style={[styles.board, { width: boardSize, height: boardSize }]}
       >
+        {/* Rows ignore touches: positions must be measured from the board, not from a square. */}
         {ranks.map((rank) => (
-          <View key={rank} style={styles.row}>
+          <View key={rank} style={styles.row} pointerEvents="none">
             {files.map((file) => {
               const sq = `${file}${rank}`;
               const fileIdx = file.charCodeAt(0) - 97;
               const isLight = (fileIdx + rank) % 2 === 0;
-              const piece = chess.get(sq as Square);
+              const piece = pieces.get(sq);
               const isSelected = selectedSq === sq;
-              const isLegal = legalTargets.has(sq);
+              const isLegal = legalTargets.has(sq) || dropTargets.has(sq);
               const isLast = lastMove?.[0] === sq || lastMove?.[1] === sq;
               const isLastDest = lastMove?.[1] === sq;
               const isPremoveSq = premove?.from === sq || premove?.to === sq;
@@ -458,7 +487,12 @@ export function MobileBoard({
         )}
       </View>
 
-      <Modal visible={Boolean(pendingPromo)} transparent animationType="fade">
+      <Modal
+        visible={Boolean(pendingPromo)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPendingPromo(null)}
+      >
         <View style={styles.modalBackdrop}>
           <View style={styles.promoBox}>
             <Text style={styles.promoTitle}>Promote Pawn To</Text>
@@ -469,9 +503,9 @@ export function MobileBoard({
                   style={styles.promoBtn}
                   onPress={() => {
                     if (pendingPromo) {
-                      if (pendingPromo.isPremove) {
+                      if (pendingPromo.isPremove && !isMyTurn) {
                         onPremove?.({ from: pendingPromo.from, to: pendingPromo.to, promotion: role });
-                      } else {
+                      } else if ((legal.get(pendingPromo.from) ?? []).includes(pendingPromo.to)) {
                         onMove?.(pendingPromo.from, pendingPromo.to, role);
                       }
                     }

@@ -182,7 +182,8 @@ export async function runBrowserStockfishLab(opts: {
           };
         });
 
-        const top = candidates[0];
+        // A reduced skill level may play another move than the first line: report that move's score.
+        const top = candidates.find((c) => c.uci === bestUci) ?? candidates[0];
         const chosenUci = bestUci ?? top?.uci ?? null;
         const chosenSan = chosenUci ? pvUciToSan(opts.fen, [chosenUci])[0] ?? chosenUci : null;
 

@@ -109,14 +109,21 @@ export function computeMaterialScore(state: CustomBoardState): { white: number; 
   return { white, black };
 }
 
+/** Stockfish stops with an error on armies larger than a normal chess set. */
 export function canUseStockfish8x8(state: CustomBoardState): boolean {
   if (state.size !== 8) return false;
+  const pieces = { w: 0, b: 0 };
+  const pawns = { w: 0, b: 0 };
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      const t = state.grid[r]?.[c]?.type;
-      if (t === "a" || t === "h" || t === "c") return false;
+      const piece = state.grid[r]?.[c];
+      if (!piece) continue;
+      if (piece.type === "a" || piece.type === "h" || piece.type === "c") return false;
+      pieces[piece.color] += 1;
+      if (piece.type === "p") pawns[piece.color] += 1;
     }
   }
+  if (Math.max(pieces.w, pieces.b) > 16 || Math.max(pawns.w, pawns.b) > 8) return false;
   const kings = countKings(state);
   return kings.w === 1 && kings.b === 1;
 }
@@ -795,6 +802,14 @@ export async function findBestStockfish8x8Move(
     let latestCp = 0;
     let latestMate: number | null = null;
     let latestDepth = 1;
+    // If Stockfish crashes or stays silent, the built-in engine plays the move instead.
+    const useBuiltIn = () => {
+      clearTimeout(timer);
+      w.terminate();
+      resolve(findBestCustomAlphaBetaMove(state, thinkMs));
+    };
+    const timer = setTimeout(useBuiltIn, thinkMs + 10_000);
+    w.onerror = useBuiltIn;
 
     const onMsg = (e: MessageEvent<string>) => {
       const line = typeof e.data === "string" ? e.data : String(e.data);
@@ -818,6 +833,7 @@ export async function findBestStockfish8x8Move(
           latestCp = state.turn === "b" ? -Number(cM[1]) : Number(cM[1]);
         }
       } else if (line.startsWith("bestmove ")) {
+        clearTimeout(timer);
         w.removeEventListener("message", onMsg);
         w.terminate();
         const uci = line.split(" ")[1];
@@ -849,7 +865,7 @@ export const HYPOTHETICAL_PRESETS: HypotheticalPreset[] = [
   {
     id: "4q-vs-20p",
     title: "4 White Queens vs 20 Pawns",
-    subtitle: "8×8 • Stockfish 19 vs Stockfish 19",
+    subtitle: "8×8 • Alpha-Beta vs Alpha-Beta",
     size: 8,
     build: () => {
       const s = createEmptyCustomBoard(8);

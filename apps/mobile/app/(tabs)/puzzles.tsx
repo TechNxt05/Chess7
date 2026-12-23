@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
@@ -19,8 +19,8 @@ interface MobilePuzzle {
 const OFFLINE_FALLBACK_PUZZLES: MobilePuzzle[] = [
   {
     id: "mob-fk-1",
-    title: "Royal Knight Fork",
-    primaryTheme: "fork",
+    title: "Scholar's Mate",
+    primaryTheme: "mateIn1",
     rating: 1120,
     fen: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
     solutionUci: ["h5f7"],
@@ -28,7 +28,7 @@ const OFFLINE_FALLBACK_PUZZLES: MobilePuzzle[] = [
   {
     id: "mob-m2-1",
     title: "Back Rank Strike",
-    primaryTheme: "mateIn2",
+    primaryTheme: "mateIn1",
     rating: 1340,
     fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
     solutionUci: ["d1d8"],
@@ -50,8 +50,14 @@ export default function MobilePuzzlesTab() {
   const [showHint, setShowHint] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
 
+  /** Only the first result of each puzzle counts, and nothing may fire after moving on. */
+  const recordedRef = useRef<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
   const loadPuzzle = useCallback((p: MobilePuzzle | undefined) => {
     if (!p) return;
+    clearTimeout(timerRef.current);
     setFen(p.fen);
     setStep(0);
     setStatus("READY");
@@ -91,7 +97,8 @@ export default function MobilePuzzlesTab() {
   }, [fen, isReplying, status]);
 
   const recordAttempt = async (solved: boolean) => {
-    if (!user || cur.id.startsWith("mob-")) return;
+    if (!user || cur.id.startsWith("mob-") || recordedRef.current === cur.id) return;
+    recordedRef.current = cur.id;
     try {
       await apiFetch(`/api/puzzles/${cur.id}/attempt`, {
         method: "POST",
@@ -103,19 +110,28 @@ export default function MobilePuzzlesTab() {
   };
 
   const onMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
-    if (status === "SOLVED" || isReplying) return;
+    if (status === "SOLVED" || status === "WRONG" || isReplying) return;
     const expected = cur.solutionUci[step];
     const played = `${from}${to}${promotion ?? ""}`;
     const prevFen = fen;
     const prevLast = lastMove;
+    // Any checkmate solves the puzzle, even if the stored solution mates another way.
+    let mates = false;
+    try {
+      const probe = new Chess(fen);
+      probe.move({ from, to, promotion });
+      mates = probe.isCheckmate();
+    } catch {
+      return;
+    }
 
-    if (expected && (played === expected || `${from}${to}` === expected.slice(0, 4))) {
+    if (mates || (expected && played === expected)) {
       const c = new Chess(fen);
       try {
         c.move({
           from,
           to,
-          promotion: promotion ?? (expected.length > 4 ? (expected[4] as "q" | "r" | "b" | "n") : undefined),
+          promotion,
         });
       } catch {
         return;
@@ -126,7 +142,7 @@ export default function MobilePuzzlesTab() {
       setShowHint(false);
 
       const nextStep = step + 1;
-      if (nextStep >= cur.solutionUci.length) {
+      if (mates || nextStep >= cur.solutionUci.length) {
         setBadge({ square: to, symbol: "★", bgColor: "#81b64c" });
         setStatus("SOLVED");
         triggerMobileFeedback("solve");
@@ -137,7 +153,7 @@ export default function MobilePuzzlesTab() {
         triggerMobileFeedback("capture");
         const oppUci = cur.solutionUci[nextStep]!;
         setIsReplying(true);
-        setTimeout(() => {
+        timerRef.current = setTimeout(() => {
           const rep = new Chess(afterFen);
           try {
             rep.move({
@@ -172,7 +188,7 @@ export default function MobilePuzzlesTab() {
       setBadge({ square: to, symbol: "×", bgColor: "#ca3431" });
       triggerMobileFeedback("wrong");
       void recordAttempt(false);
-      setTimeout(() => {
+      timerRef.current = setTimeout(() => {
         setFen(prevFen);
         setLastMove(prevLast);
         setBadge(null);

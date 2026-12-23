@@ -1,6 +1,7 @@
 "use client";
 
-import React, { use, useEffect, useMemo, useState } from "react";
+import React, { use, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   getFilteredLegalDestsForPieceType,
   HAND_BRAIN_PIECE_LABELS,
@@ -9,13 +10,12 @@ import {
 } from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
 import { Bot, Brain, Copy, Flag, Hand, Play, QrCode, RefreshCw, Send, Shuffle, X } from "lucide-react";
-import { useAuth } from "@/components/AuthContext";
 import { Chess7Board } from "@/components/Chess7Board";
-import { FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
+import { CoachSlot, FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
 import { useChess7Theme } from "@/components/ThemeContext";
-import { apiFetch } from "@/lib/api";
-import { getChess7Socket } from "@/lib/socket";
 import { playChessSound } from "@/lib/sound";
+import { formatClock, useCountdown } from "@/lib/useClock";
+import { useTeamRoom } from "@/lib/useTeamPlay";
 
 interface SeatPlayer {
   playerId: string;
@@ -63,90 +63,36 @@ const PIECE_BUTTONS: Array<{ type: HandBrainPieceType; icon: string; label: stri
   { type: "k", icon: "♔", label: "King" },
 ];
 
-function fmtClock(ms: number): string {
-  const safe = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
 export default function HandBrainRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { user, ratings } = useAuth();
   const { soundPack } = useChess7Theme();
-
-  const [room, setRoom] = useState<HandBrainRoomState | null>(null);
-  const [playerId, setPlayerId] = useState<string>("");
-  const [playerName, setPlayerName] = useState<string>("Player 7");
-  const [showGuestPrompt, setShowGuestPrompt] = useState(false);
   const [guestInput, setGuestInput] = useState("");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [chatInput, setChatInput] = useState("");
+  const [confirmResign, setConfirmResign] = useState(false);
 
-  const playerRating =
-    ratings.find((r) => r.category === "BLITZ")?.rating ?? ratings[0]?.rating ?? 1200;
-
-  useEffect(() => {
-    if (user) {
-      setPlayerId(user.id);
-      setPlayerName(user.username);
-      setShowGuestPrompt(false);
-      return;
-    }
-    try {
-      let gid = localStorage.getItem("chess7_guest_id");
-      if (!gid) {
-        gid = `guest_${Math.random().toString(36).slice(2, 10)}`;
-        localStorage.setItem("chess7_guest_id", gid);
-      }
-      setPlayerId(gid);
-      const savedName = localStorage.getItem("chess7_guest_name");
-      if (savedName) {
-        setPlayerName(savedName);
-      } else {
-        setShowGuestPrompt(true);
-      }
-    } catch {
-      setPlayerId(`guest_${Math.random().toString(36).slice(2, 10)}`);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    void apiFetch<{ room: HandBrainRoomState }>(`/api/hand-brain/rooms/${id}`)
-      .then((res) => setRoom(res.room))
-      .catch(() => {});
-
-    const socket = getChess7Socket();
-    socket.emit("hb:join_room", { roomId: id });
-
-    const onState = (next: HandBrainRoomState) => {
-      setRoom((prev) => {
-        if (prev && next.moves.length > prev.moves.length) {
-          const last = next.moves[next.moves.length - 1];
-          playChessSound(last?.san.includes("#") ? "checkmate" : last?.san.includes("+") ? "check" : "move", soundPack);
-        }
-        return next;
-      });
-    };
-    const onError = (payload: { error: string }) => {
-      setErrorMsg(payload.error);
-      setTimeout(() => setErrorMsg(null), 3000);
-    };
-    const onChat = (msg: { id: string; sender: string; text: string }) => {
-      setRoom((prev) => (prev ? { ...prev, chat: [...prev.chat, msg] } : prev));
-    };
-
-    socket.on("hb:state", onState);
-    socket.on("hb:error", onError);
-    socket.on("hb:chat_message", onChat);
-    return () => {
-      socket.off("hb:state", onState);
-      socket.off("hb:error", onError);
-      socket.off("hb:chat_message", onChat);
-    };
-  }, [id, soundPack]);
+  const {
+    room,
+    notFound,
+    online,
+    error: errorMsg,
+    resetKey,
+    playerId,
+    needsName,
+    saveName,
+    emit,
+  } = useTeamRoom<HandBrainRoomState>("hb", id, (prev, next) => {
+    if (next.moves.length <= prev.moves.length) return;
+    const san = next.moves[next.moves.length - 1]?.san ?? "";
+    playChessSound(
+      san.includes("#") ? "checkmate" : san.includes("+") ? "check" : san.includes("x") ? "capture" : "move",
+      soundPack
+    );
+  });
+  const live = room?.status === "LIVE" && online;
+  const whiteMs = useCountdown(room, room?.whiteTimeMs ?? 0, live && room?.turn === "w");
+  const blackMs = useCountdown(room, room?.blackTimeMs ?? 0, live && room?.turn === "b");
 
   const mySeat = useMemo<HandBrainSeatKey | null>(() => {
     if (!room || !playerId) return null;
@@ -191,7 +137,17 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
   const inviteUrl =
     typeof window !== "undefined" ? `${window.location.origin}/hand-brain/${id}` : `/hand-brain/${id}`;
 
-  const socket = getChess7Socket();
+  if (notFound) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] max-w-sm flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-xl font-black text-white">Room not found</h1>
+        <p className="text-sm text-slate-400">This room has closed, or the link is wrong.</p>
+        <Link href="/hand-brain" className="rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-black text-slate-950">
+          Back to the lobby
+        </Link>
+      </div>
+    );
+  }
 
   if (!room) {
     return <div className="p-8 text-center text-sm text-slate-400">Loading Hand &amp; Brain room...</div>;
@@ -199,7 +155,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5">
-      {showGuestPrompt && (
+      {needsName && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm space-y-3 rounded-3xl border border-white/15 bg-slate-950 p-5">
             <h2 className="text-base font-black text-white">Join Friendly Hand &amp; Brain Room</h2>
@@ -213,14 +169,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
             <button
               type="button"
               onClick={() => {
-                const name = guestInput.trim() || "Player 7";
-                setPlayerName(name);
-                try {
-                  localStorage.setItem("chess7_guest_name", name);
-                } catch {
-                  // ignore
-                }
-                setShowGuestPrompt(false);
+                saveName(guestInput);
               }}
               className="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-black text-slate-950"
             >
@@ -244,7 +193,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
           </div>
           <div className="text-[11px] text-slate-400">
             {mySeat
-              ? `Your Seat: ${mySeat.replace("w", "White ").replace("b", "Black ")}`
+              ? `Your Seat: ${mySeat.replace(/^w/, "White ").replace(/^b/, "Black ")}`
               : "Spectating — claim an open seat below"}
           </div>
         </div>
@@ -296,6 +245,11 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
+      {!online && (
+        <div className="rounded-xl bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-200">
+          Connection lost. Reconnecting... your seat is kept.
+        </div>
+      )}
       {errorMsg && (
         <div className="rounded-xl bg-rose-500/20 px-4 py-2 text-xs font-bold text-rose-200">
           {errorMsg}
@@ -310,7 +264,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               Black: {room.seats.bBrain?.name ?? "Open Brain"} &amp; {room.seats.bHand?.name ?? "Open Hand"}
             </span>
             <span className="font-mono text-base font-black text-amber-300">
-              {fmtClock(room.blackTimeMs)}
+              {formatClock(blackMs)}
             </span>
           </div>
 
@@ -326,9 +280,9 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
                 ? [room.moves[room.moves.length - 1].from, room.moves[room.moves.length - 1].to]
                 : undefined
             }
-            onMove={(from, to) => {
-              socket.emit("hb:hand_move", { roomId: room.id, playerId, from, to });
-            }}
+            resetKey={resetKey}
+              awaitsConfirmation
+            onMove={(from, to, promotion) => emit("hand_move", { from, to, promotion })}
           />
 
           <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-xs">
@@ -336,7 +290,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               White: {room.seats.wBrain?.name ?? "Open Brain"} &amp; {room.seats.wHand?.name ?? "Open Hand"}
             </span>
             <span className="font-mono text-base font-black text-amber-300">
-              {fmtClock(room.whiteTimeMs)}
+              {formatClock(whiteMs)}
             </span>
           </div>
 
@@ -368,11 +322,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
                       type="button"
                       disabled={!canClick}
                       onClick={() =>
-                        socket.emit("hb:brain_select", {
-                          roomId: room.id,
-                          playerId,
-                          pieceType: btn.type,
-                        })
+                        emit("brain_select", { pieceType: btn.type })
                       }
                       className={`flex flex-col items-center rounded-xl border py-2 text-xs font-bold transition ${
                         selected
@@ -390,6 +340,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               </div>
             </div>
           )}
+          <CoachSlot />
         </div>
 
         {/* Right Panel: 4-Seat Lobby + Moves + Chat */}
@@ -400,18 +351,18 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               <h2 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
                 4-Player Team Seats
               </h2>
-              {room.status === "WAITING" && (
+              {room.status === "WAITING" && mySeat && (
                 <div className="flex gap-1.5">
                   <button
                     type="button"
-                    onClick={() => socket.emit("hb:fill_bots", { roomId: room.id })}
+                    onClick={() => emit("fill_bots")}
                     className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/20"
                   >
                     <Bot className="h-3 w-3" /> Fill Bots
                   </button>
                   <button
                     type="button"
-                    onClick={() => socket.emit("hb:start", { roomId: room.id })}
+                    onClick={() => emit("start")}
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1 text-[10px] font-black text-slate-950 hover:bg-emerald-300"
                   >
                     <Play className="h-3 w-3" /> Start
@@ -451,13 +402,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
                       <button
                         type="button"
                         onClick={() =>
-                          socket.emit("hb:claim_seat", {
-                            roomId: room.id,
-                            seat: s.key,
-                            playerId,
-                            name: playerName,
-                            rating: playerRating,
-                          })
+                          emit("claim_seat", { seat: s.key })
                         }
                         className="mt-1.5 rounded bg-cyan-400/20 px-2 py-0.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30"
                       >
@@ -469,18 +414,18 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               })}
             </div>
 
-            {room.status === "WAITING" && (
+            {room.status === "WAITING" && mySeat && (
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => socket.emit("hb:swap_roles", { roomId: room.id, team: "w" })}
+                  onClick={() => emit("swap_roles", { team: "w" })}
                   className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white/5 py-1.5 text-[10px] font-bold text-slate-300 hover:bg-white/10"
                 >
                   <Shuffle className="h-3 w-3" /> Swap White
                 </button>
                 <button
                   type="button"
-                  onClick={() => socket.emit("hb:swap_roles", { roomId: room.id, team: "b" })}
+                  onClick={() => emit("swap_roles", { team: "b" })}
                   className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white/5 py-1.5 text-[10px] font-bold text-slate-300 hover:bg-white/10"
                 >
                   <Shuffle className="h-3 w-3" /> Swap Black
@@ -492,10 +437,14 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
           {room.status === "LIVE" && mySeat && (
             <button
               type="button"
-              onClick={() => socket.emit("hb:resign", { roomId: room.id, playerId })}
+              onClick={() => {
+                if (confirmResign) emit("resign");
+                setConfirmResign(!confirmResign);
+              }}
+              onBlur={() => setConfirmResign(false)}
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 py-2 text-xs font-bold text-rose-200"
             >
-              <Flag className="h-3.5 w-3.5" /> Resign Match
+              <Flag className="h-3.5 w-3.5" /> {confirmResign ? "Tap again to resign for your team" : "Resign Match"}
             </button>
           )}
 
@@ -503,17 +452,17 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
             <div className="space-y-2 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-4 text-center">
               <div className="text-2xl font-black text-amber-300">{room.result}</div>
               <div className="text-xs font-bold text-emerald-200">{room.resultReason}</div>
-              <div className="flex gap-2 pt-1">
+              <div className={mySeat ? "flex gap-2 pt-1" : "hidden"}>
                 <button
                   type="button"
-                  onClick={() => socket.emit("hb:rematch", { roomId: room.id, swapRoles: false })}
+                  onClick={() => emit("rematch", { swapRoles: false })}
                   className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950"
                 >
                   <RefreshCw className="h-3.5 w-3.5" /> Rematch
                 </button>
                 <button
                   type="button"
-                  onClick={() => socket.emit("hb:rematch", { roomId: room.id, swapRoles: true })}
+                  onClick={() => emit("rematch", { swapRoles: true })}
                   className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-cyan-400 py-2 text-xs font-black text-slate-950"
                 >
                   <Shuffle className="h-3.5 w-3.5" /> Swap Roles
@@ -553,7 +502,7 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!chatInput.trim()) return;
-                socket.emit("hb:chat", { roomId: room.id, sender: playerName, text: chatInput });
+                emit("chat", { text: chatInput });
                 setChatInput("");
               }}
               className="flex gap-2"

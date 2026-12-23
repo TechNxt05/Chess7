@@ -9,6 +9,13 @@ export type ChessVariant =
   | "horde"
   | "racingkings";
 
+export type Chess7DropRole = "pawn" | "knight" | "bishop" | "rook" | "queen";
+
+export interface Chess7Pockets {
+  white: Record<Chess7DropRole, number>;
+  black: Record<Chess7DropRole, number>;
+}
+
 export type TimeCategory = "BULLET" | "BLITZ" | "RAPID" | "CLASSICAL" | "ARMAGEDDON" | "CORRESPONDENCE";
 
 export interface TimeControlPreset {

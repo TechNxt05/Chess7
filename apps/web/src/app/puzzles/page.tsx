@@ -377,6 +377,7 @@ export default function PuzzlesPage() {
     setRushStrikes(0);
     setRushElapsedMs(0);
     setRushHighestRating(1200);
+    setIsReplying(false);
 
     const qs = new URLSearchParams({
       limit: "50",
@@ -397,8 +398,7 @@ export default function PuzzlesPage() {
       setRushActive(true);
     } catch {
       setPuzzles(FALLBACK_PUZZLES);
-      setIdx(0);
-      setFen(FALLBACK_PUZZLES[0].fen);
+      selectPuzzle(0, FALLBACK_PUZZLES);
       setRushActive(true);
     }
   };
@@ -497,7 +497,19 @@ export default function PuzzlesPage() {
     const prevFen = fen;
     const prevLastMove = lastMove;
 
-    if (expected && (played === expected || `${from}${to}` === expected.slice(0, 4))) {
+    // Several moves can give mate at the end of a puzzle. Any of them is right.
+    let alsoMates = false;
+    if (expected && step === cur.solutionUci.length - 1 && played !== expected) {
+      try {
+        const alt = new Chess(fen);
+        alt.move({ from, to, promotion });
+        alsoMates = alt.isCheckmate();
+      } catch {
+        // not legal: handled below
+      }
+    }
+
+    if (expected && (played === expected || alsoMates || (!promotion && `${from}${to}` === expected.slice(0, 4)))) {
       const c = new Chess(fen);
       try {
         c.move({
@@ -656,6 +668,8 @@ export default function PuzzlesPage() {
         <button
           type="button"
           onClick={() => {
+            clearActionTimer();
+            setIsReplying(false);
             setRushActive(false);
             setRushSummary(null);
             setTab("LIBRARY");

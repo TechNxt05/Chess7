@@ -47,6 +47,7 @@ export function LiveAnalysisPanel({
   analysis,
   currentPly,
   locked,
+  unavailable = false,
   engineMode,
   onEngineModeChange,
   showBestArrow,
@@ -55,11 +56,21 @@ export function LiveAnalysisPanel({
   analysis: GameAnalysisSummary;
   currentPly: number;
   locked: boolean;
+  /** The engine does not know this variant's rules. */
+  unavailable?: boolean;
   engineMode: AnalysisEngineMode;
   onEngineModeChange: (m: AnalysisEngineMode) => void;
   showBestArrow: boolean;
   onToggleBestArrow: () => void;
 }) {
+  if (unavailable) {
+    return (
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-[11px] text-slate-400">
+        Computer analysis supports standard chess and Chess960 only.
+      </div>
+    );
+  }
+
   if (locked) {
     return (
       <div className="rounded-2xl border border-white/10 bg-white/5 p-4">

@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Crown, UserPlus } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
+import { safeNextPath } from "@/lib/safeNextPath";
 
 function RegisterForm() {
   const router = useRouter();
   const search = useSearchParams();
-  const nextPath = search.get("next") || "/play";
+  const nextPath = safeNextPath(search.get("next"));
   const { register } = useAuth();
 
   const [username, setUsername] = useState("");
@@ -54,6 +55,9 @@ function RegisterForm() {
               type="text"
               required
               minLength={3}
+              maxLength={24}
+              pattern="[A-Za-z0-9._\-]+"
+              title="3 to 24 letters, numbers, dots, dashes or underscores"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="e.g. CaptainCool7"
@@ -75,12 +79,12 @@ function RegisterForm() {
 
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-300">
-              Password (min 4 chars)
+              Password (min 8 chars)
             </label>
             <input
               type="password"
               required
-              minLength={4}
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"

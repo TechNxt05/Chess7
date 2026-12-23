@@ -87,6 +87,12 @@ export function validateLegalMove(
   }
 }
 
+/** Engine scores are from White's side; a debater wants the best move for the side to play. */
+function moverScore(turn: "w" | "b", e: { cp?: number | null; mate?: number | null }): number | null {
+  const white = e.mate != null ? (e.mate > 0 ? 10_000 - e.mate : -10_000 - e.mate) : (e.cp ?? null);
+  return white === null ? null : turn === "w" ? white : -white;
+}
+
 export async function runAiDebate(opts: {
   fen: string;
   modelIds: LabModelId[];
@@ -153,6 +159,7 @@ export async function runAiDebate(opts: {
   }
 
   // Round 2: Re-evaluation after seeing competing candidates & structured evidence
+  const turn = opts.fen.split(" ")[1] === "b" ? "b" : "w";
   const participants: DebateParticipantEntry[] = validResults.map(({ raw, legal }) => {
     const isSearch = raw.category === "SEARCH_ENGINE";
     const isHuman = raw.modelId === "maia";
@@ -160,14 +167,17 @@ export async function runAiDebate(opts: {
     const pvSan = topCand?.pvSan ?? [];
 
     const ownScore = candidateScoreMap.get(legal.uci);
-    const ownCp = ownScore?.cp ?? raw.cp ?? 0;
+    // Outside the verifier's list: at best as good as the weakest line on it.
+    const listed = [...candidateScoreMap.values()].map((c) => moverScore(turn, c)).filter((v) => v !== null);
+    const ownCp =
+      (ownScore ? moverScore(turn, ownScore) : listed.length > 0 ? Math.min(...listed) : moverScore(turn, raw)) ?? 0;
 
     // Find strongest competing proposal from Round 1
     let bestCompeting: { uci: string; san: string; cp: number; supporters: string[] } | null = null;
     for (const prop of round1Unique.values()) {
       if (prop.uci === legal.uci) continue;
       const ver = candidateScoreMap.get(prop.uci);
-      const cp = ver?.cp ?? -9999;
+      const cp = (ver ? moverScore(turn, ver) : null) ?? -99_999;
       if (!bestCompeting || cp > bestCompeting.cp) {
         bestCompeting = { uci: prop.uci, san: prop.san, cp, supporters: prop.supporters };
       }

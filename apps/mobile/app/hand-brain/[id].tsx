@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   getFilteredLegalDestsForPieceType,
   HAND_BRAIN_PIECE_LABELS,
@@ -10,10 +9,10 @@ import {
 } from "@chess7/chess-engine";
 import { MobileBoard } from "../../src/components/MobileBoard";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
-import { useMobileAuth } from "../../src/context/AuthContext";
-import { apiFetch, WEB_BASE } from "../../src/lib/api";
+import { WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
-import { getMobileSocket } from "../../src/lib/socket";
+import { formatClock, useCountdown } from "../../src/lib/useClock";
+import { useTeamRoom } from "../../src/lib/useTeamPlay";
 
 interface SeatPlayer {
   playerId: string;
@@ -48,72 +47,19 @@ const PIECE_BTNS: Array<{ type: HandBrainPieceType; icon: string; label: string 
   { type: "k", icon: "♔", label: "King" },
 ];
 
-function fmtClock(ms: number): string {
-  const safe = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(safe / 60)}:${(safe % 60).toString().padStart(2, "0")}`;
-}
-
 export default function MobileHandBrainRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user, ratings } = useMobileAuth();
-  const [room, setRoom] = useState<HandBrainRoomState | null>(null);
-  const [playerId, setPlayerId] = useState("");
-  const [playerName, setPlayerName] = useState("Player 7");
-  const [error, setError] = useState<string | null>(null);
-
-  const playerRating = ratings.find((r) => r.category === "BLITZ")?.rating ?? ratings[0]?.rating ?? 1200;
-
-  useEffect(() => {
-    void (async () => {
-      if (user) {
-        setPlayerId(user.id);
-        setPlayerName(user.username);
-      } else {
-        let gid = await AsyncStorage.getItem("chess7_guest_id");
-        if (!gid) {
-          gid = `guest_${Math.random().toString(36).slice(2, 10)}`;
-          await AsyncStorage.setItem("chess7_guest_id", gid);
-        }
-        const gname = (await AsyncStorage.getItem("chess7_guest_name")) || "Player 7";
-        setPlayerId(gid);
-        setPlayerName(gname);
-      }
-    })();
-  }, [user]);
-
-  useEffect(() => {
-    if (!id) return;
-    let active = true;
-    void apiFetch<{ room: HandBrainRoomState }>(`/api/hand-brain/rooms/${encodeURIComponent(id)}`)
-      .then((res) => {
-        if (active) setRoom(res.room);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Could not load room");
-      });
-
-    void (async () => {
-      const sock = await getMobileSocket();
-      if (!active) return;
-      sock.emit("hb:join_room", { roomId: id });
-      const onState = (next: HandBrainRoomState) => {
-        if (!active) return;
-        setRoom((prev) => {
-          if (prev && next.moves.length > prev.moves.length) triggerMobileFeedback("move");
-          return next;
-        });
-      };
-      const onErr = (p: { error: string }) => {
-        if (active) setError(p.error);
-      };
-      sock.on("hb:state", onState);
-      sock.on("hb:error", onErr);
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [id]);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const { room, notFound, online, error, playerId, emit } = useTeamRoom<HandBrainRoomState>(
+    "hb",
+    id,
+    (prev, next) => {
+      if (next.moves.length > prev.moves.length) triggerMobileFeedback("move");
+    }
+  );
+  const live = room?.status === "LIVE" && online;
+  const whiteMs = useCountdown(room, room?.whiteTimeMs ?? 0, live && room?.turn === "w");
+  const blackMs = useCountdown(room, room?.blackTimeMs ?? 0, live && room?.turn === "b");
 
   const mySeat = useMemo<HandBrainSeatKey | null>(() => {
     if (!room || !playerId) return null;
@@ -144,15 +90,10 @@ export default function MobileHandBrainRoomScreen() {
     return combined;
   }, [room, isMyHandTurn]);
 
-  const emitSocket = async (event: string, payload: Record<string, unknown>) => {
-    const sock = await getMobileSocket();
-    sock.emit(event, payload);
-  };
-
   if (!room) {
     return (
       <View style={styles.center}>
-        <Text style={styles.sub}>{error || "Loading Hand & Brain room..."}</Text>
+        <Text style={styles.sub}>{notFound ? "This room has closed, or the link is wrong." : "Loading Hand & Brain room..."}</Text>
       </View>
     );
   }
@@ -178,6 +119,7 @@ export default function MobileHandBrainRoomScreen() {
         </TouchableOpacity>
       </View>
 
+      {!online && <Text style={styles.err}>Connection lost. Reconnecting...</Text>}
       {error && <Text style={styles.err}>{error}</Text>}
       <MobileFormatRulesAndGuide
         formatId="handbrain"
@@ -209,7 +151,7 @@ export default function MobileHandBrainRoomScreen() {
         <Text style={styles.sub}>
           Black: {room.seats.bBrain?.name ?? "Open"} &amp; {room.seats.bHand?.name ?? "Open"}
         </Text>
-        <Text style={styles.clock}>{fmtClock(room.blackTimeMs)}</Text>
+        <Text style={styles.clock}>{formatClock(blackMs)}</Text>
       </View>
 
       <MobileBoard
@@ -223,7 +165,7 @@ export default function MobileHandBrainRoomScreen() {
             : null
         }
         onMove={(from, to, promotion) =>
-          void emitSocket("hb:hand_move", { roomId: room.id, playerId, from, to, promotion })
+          emit("hand_move", { from, to, promotion })
         }
       />
 
@@ -231,7 +173,7 @@ export default function MobileHandBrainRoomScreen() {
         <Text style={styles.sub}>
           White: {room.seats.wBrain?.name ?? "Open"} &amp; {room.seats.wHand?.name ?? "Open"}
         </Text>
-        <Text style={styles.clock}>{fmtClock(room.whiteTimeMs)}</Text>
+        <Text style={styles.clock}>{formatClock(whiteMs)}</Text>
       </View>
 
       {room.status === "LIVE" && (
@@ -255,11 +197,7 @@ export default function MobileHandBrainRoomScreen() {
                   key={b.type}
                   disabled={!enabled}
                   onPress={() =>
-                    void emitSocket("hb:brain_select", {
-                      roomId: room.id,
-                      playerId,
-                      pieceType: b.type,
-                    })
+                    emit("brain_select", { pieceType: b.type })
                   }
                   style={[
                     styles.pieceBtn,
@@ -300,13 +238,7 @@ export default function MobileHandBrainRoomScreen() {
                   <TouchableOpacity
                     style={styles.claimBtn}
                     onPress={() =>
-                      void emitSocket("hb:claim_seat", {
-                        roomId: room.id,
-                        seat: s.key,
-                        playerId,
-                        name: playerName,
-                        rating: playerRating,
-                      })
+                      emit("claim_seat", { seat: s.key })
                     }
                   >
                     <Text style={styles.claimText}>Claim</Text>
@@ -321,30 +253,42 @@ export default function MobileHandBrainRoomScreen() {
           <View style={styles.row}>
             <TouchableOpacity
               style={[styles.btnSec, { flex: 1 }]}
-              onPress={() => void emitSocket("hb:fill_bots", { roomId: room.id })}
+              onPress={() => emit("fill_bots")}
             >
               <Text style={styles.btnSecText}>Fill Bots</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.btnPrim, { flex: 1 }]}
-              onPress={() => void emitSocket("hb:start", { roomId: room.id })}
+              onPress={() => emit("start")}
             >
               <Text style={styles.btnPrimText}>Start Match</Text>
             </TouchableOpacity>
           </View>
         )}
 
+        {room.status === "LIVE" && mySeat && (
+          <TouchableOpacity
+            style={styles.btnSec}
+            onPress={() => {
+              if (confirmResign) emit("resign");
+              setConfirmResign(!confirmResign);
+            }}
+          >
+            <Text style={styles.btnSecText}>{confirmResign ? "Tap again to resign for your team" : "Resign"}</Text>
+          </TouchableOpacity>
+        )}
+
         {room.status === "COMPLETED" && (
           <View style={styles.row}>
             <TouchableOpacity
               style={[styles.btnPrim, { flex: 1 }]}
-              onPress={() => void emitSocket("hb:rematch", { roomId: room.id, swapRoles: false })}
+              onPress={() => emit("rematch", { swapRoles: false })}
             >
               <Text style={styles.btnPrimText}>Rematch ({room.result})</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.btnSec, { flex: 1 }]}
-              onPress={() => void emitSocket("hb:rematch", { roomId: room.id, swapRoles: true })}
+              onPress={() => emit("rematch", { swapRoles: true })}
             >
               <Text style={styles.btnSecText}>Swap Roles</Text>
             </TouchableOpacity>

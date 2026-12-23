@@ -81,6 +81,7 @@ export class UciEngineProcess {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private rl: readline.Interface | null = null;
   private waiters: Array<(line: string) => void> = [];
+  private failures: Array<(err: Error) => void> = [];
   private engineName: string | undefined;
 
   constructor(private readonly opts: UciEngineOptions) {}
@@ -90,6 +91,19 @@ export class UciEngineProcess {
     this.proc = spawn(this.opts.binaryPath, this.opts.args ?? [], {
       stdio: ["pipe", "pipe", "pipe"],
     });
+    // Without these listeners a missing binary or a crashed engine would take the worker down.
+    const proc = this.proc;
+    const fail = (err: Error) => {
+      if (this.proc === proc) this.proc = null;
+      const pending = [...this.failures];
+      this.failures = [];
+      for (const f of pending) f(err);
+    };
+    proc.on("error", (err) => fail(new Error(`Engine could not start: ${err.message}`)));
+    proc.on("exit", (code) => fail(new Error(`Engine process exited (code ${code ?? "unknown"})`)));
+    proc.stdin.on("error", () => undefined);
+    // Unread stderr would eventually fill its pipe and freeze the engine.
+    proc.stderr.resume();
     this.rl = readline.createInterface({ input: this.proc.stdout });
 
     this.rl.on("line", (line) => {
@@ -143,7 +157,7 @@ export class UciEngineProcess {
     const goCmd = params.depth
       ? `go depth ${params.depth}`
       : `go movetime ${params.movetimeMs ?? 800}`;
-    const timeoutMs = params.timeoutMs ?? Math.max(5000, (params.movetimeMs ?? 800) + 4000);
+    const timeoutMs = params.timeoutMs ?? (params.depth ? 60_000 : Math.max(5000, (params.movetimeMs ?? 800) + 4000));
 
     const listener = (line: string) => {
       const info = parseUciInfoLine(line);
@@ -195,19 +209,25 @@ export class UciEngineProcess {
 
   private waitFor(predicate: (line: string) => boolean, timeoutMs: number, message: string): Promise<string> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const cleanup = () => {
+        clearTimeout(timer);
         this.waiters = this.waiters.filter((w) => w !== onLine);
-        reject(new Error(message));
-      }, timeoutMs);
+        this.failures = this.failures.filter((f) => f !== onFail);
+      };
+      const onFail = (err: Error) => {
+        cleanup();
+        reject(err);
+      };
+      const timer = setTimeout(() => onFail(new Error(message)), timeoutMs);
 
       const onLine = (line: string) => {
         if (predicate(line)) {
-          clearTimeout(timer);
-          this.waiters = this.waiters.filter((w) => w !== onLine);
+          cleanup();
           resolve(line);
         }
       };
       this.waiters.push(onLine);
+      this.failures.push(onFail);
     });
   }
 }

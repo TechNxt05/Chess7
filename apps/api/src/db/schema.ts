@@ -99,6 +99,38 @@ export const tournamentPlayers = pgTable("tournament_players", {
   wins: integer("wins").default(0).notNull(),
 });
 
+/** One row per tournament pairing. `gameId` and the opponent are null for a bye. */
+export const tournamentGames = pgTable(
+  "tournament_games",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tournamentId: uuid("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    round: integer("round").notNull(),
+    gameId: text("game_id"),
+    whitePlayerId: uuid("white_player_id").notNull(),
+    blackPlayerId: uuid("black_player_id"),
+    result: text("result").default("*").notNull(),
+  },
+  (t) => ({ tournamentIdx: index("tournament_games_tournament_idx").on(t.tournamentId) })
+);
+
+/** Bughouse and Hand & Brain rooms, so they survive a server restart. */
+export const teamGames = pgTable(
+  "team_games",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(), // bughouse, hand-brain
+    inviteCode: text("invite_code").notNull(),
+    status: text("status").notNull(),
+    stateJson: jsonb("state_json").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => ({ codeIdx: index("team_games_code_idx").on(t.inviteCode) })
+);
+
 export const friendships = pgTable("friendships", {
   id: uuid("id").defaultRandom().primaryKey(),
   requesterId: uuid("requester_id")
@@ -411,6 +443,8 @@ export const repertoireCards = pgTable(
     lineLabel: text("line_label").notNull(),
     repetitions: integer("repetitions").default(0).notNull(),
     intervalDays: real("interval_days").default(0).notNull(),
+    /** Which algorithm last wrote easeFactor: FSRS stores difficulty there, SM2 stores ease. */
+    scheduler: text("scheduler").default("FSRS").notNull(),
     easeFactor: real("ease_factor").default(2.5).notNull(),
     lapses: integer("lapses").default(0).notNull(),
     lastCorrect: boolean("last_correct"),

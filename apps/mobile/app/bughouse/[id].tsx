@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   getBughouseLegalMoves,
   type BughouseBoardId,
@@ -10,11 +9,12 @@ import {
   type BughouseSeatKey,
 } from "@chess7/chess-engine";
 import { MobileBoard } from "../../src/components/MobileBoard";
+import { MobilePocket } from "../../src/components/MobilePocket";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
-import { useMobileAuth } from "../../src/context/AuthContext";
-import { apiFetch, WEB_BASE } from "../../src/lib/api";
+import { WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
-import { getMobileSocket } from "../../src/lib/socket";
+import { formatClock, useCountdown } from "../../src/lib/useClock";
+import { useTeamRoom } from "../../src/lib/useTeamPlay";
 
 interface SeatPlayer {
   playerId: string;
@@ -31,86 +31,32 @@ interface BughouseRoomState {
   boardB: BughouseBoardState;
   clocks: { aWhiteMs: number; aBlackMs: number; bWhiteMs: number; bBlackMs: number };
   seats: Record<BughouseSeatKey, SeatPlayer | null>;
+  movesA: unknown[];
+  movesB: unknown[];
   winnerTeam: "A" | "B" | "DRAW" | null;
   resultReason: string | null;
 }
 
-const POCKETS: Array<{ role: BughouseDropRole; icon: string }> = [
-  { role: "pawn", icon: "♙" },
-  { role: "knight", icon: "♘" },
-  { role: "bishop", icon: "♗" },
-  { role: "rook", icon: "♖" },
-  { role: "queen", icon: "♕" },
-];
-
-function fmtClock(ms: number): string {
-  const safe = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(safe / 60)}:${(safe % 60).toString().padStart(2, "0")}`;
-}
-
 export default function MobileBughouseRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user, ratings } = useMobileAuth();
-  const [room, setRoom] = useState<BughouseRoomState | null>(null);
-  const [playerId, setPlayerId] = useState("");
-  const [playerName, setPlayerName] = useState("Player 7");
   const [viewPartner, setViewPartner] = useState(false);
   const [dropRole, setDropRole] = useState<BughouseDropRole | null>(null);
-  const [teamMsgs, setTeamMsgs] = useState<Array<{ id: string; sender: string; text: string }>>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  const playerRating = ratings.find((r) => r.category === "BLITZ")?.rating ?? ratings[0]?.rating ?? 1200;
-
-  useEffect(() => {
-    void (async () => {
-      if (user) {
-        setPlayerId(user.id);
-        setPlayerName(user.username);
-      } else {
-        let gid = await AsyncStorage.getItem("chess7_guest_id");
-        if (!gid) {
-          gid = `guest_${Math.random().toString(36).slice(2, 10)}`;
-          await AsyncStorage.setItem("chess7_guest_id", gid);
-        }
-        setPlayerId(gid);
-        setPlayerName((await AsyncStorage.getItem("chess7_guest_name")) || "Player 7");
-      }
-    })();
-  }, [user]);
-
-  useEffect(() => {
-    if (!id) return;
-    let active = true;
-    void apiFetch<{ room: BughouseRoomState }>(`/api/bughouse/rooms/${encodeURIComponent(id)}`)
-      .then((res) => {
-        if (active) setRoom(res.room);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Could not load room");
-      });
-
-    void (async () => {
-      const sock = await getMobileSocket();
-      if (!active) return;
-      sock.emit("bh:join_room", { roomId: id, playerId });
-      sock.on("bh:state", (next: BughouseRoomState) => {
-        if (!active) return;
-        setRoom(next);
-        setDropRole(null);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const { room, notFound, online, error, playerId, teamChat, emit } = useTeamRoom<BughouseRoomState>(
+    "bh",
+    id,
+    (prev, next) => {
+      if (next.movesA.length > prev.movesA.length || next.movesB.length > prev.movesB.length) {
         triggerMobileFeedback("move");
-      });
-      sock.on("bh:team_message", (msg: { id: string; sender: string; text: string }) => {
-        if (active) setTeamMsgs((prev) => [...prev.slice(-8), msg]);
-      });
-      sock.on("bh:error", (p: { error: string }) => {
-        if (active) setError(p.error);
-      });
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [id, playerId]);
+      }
+    }
+  );
+  const live = room?.status === "LIVE" && online;
+  // Both boards are played at once, so up to two clocks run together.
+  const aWhite = useCountdown(room, room?.clocks.aWhiteMs ?? 0, live && room?.boardA.turn === "w");
+  const aBlack = useCountdown(room, room?.clocks.aBlackMs ?? 0, live && room?.boardA.turn === "b");
+  const bWhite = useCountdown(room, room?.clocks.bWhiteMs ?? 0, live && room?.boardB.turn === "w");
+  const bBlack = useCountdown(room, room?.clocks.bBlackMs ?? 0, live && room?.boardB.turn === "b");
 
   const mySeat = useMemo<BughouseSeatKey | null>(() => {
     if (!room || !playerId) return null;
@@ -136,22 +82,17 @@ export default function MobileBughouseRoomScreen() {
     room && !viewPartner && room.status === "LIVE" && mySeat && activeBoard?.turn === myColor
   );
 
-  const legal = useMemo(() => {
-    if (!activeBoard || !isMyTurn) {
-      return { dests: new Map<string, string[]>(), dropDests: { pawn: [], knight: [], bishop: [], rook: [], queen: [] } };
-    }
-    return getBughouseLegalMoves(activeBoard.fen);
-  }, [activeBoard, isMyTurn]);
-
-  const emitSocket = async (event: string, payload: Record<string, unknown>) => {
-    const sock = await getMobileSocket();
-    sock.emit(event, payload);
-  };
+  const activeFen = activeBoard?.fen;
+  const legal = useMemo(
+    () => (activeFen && isMyTurn ? getBughouseLegalMoves(activeFen) : null),
+    [activeFen, isMyTurn]
+  );
+  const dests = useMemo(() => legal?.dests ?? new Map<string, string[]>(), [legal]);
 
   if (!room || !activeBoard) {
     return (
       <View style={styles.center}>
-        <Text style={styles.sub}>{error || "Loading Bughouse room..."}</Text>
+        <Text style={styles.sub}>{notFound ? "This room has closed, or the link is wrong." : "Loading Bughouse room..."}</Text>
       </View>
     );
   }
@@ -179,6 +120,7 @@ export default function MobileBughouseRoomScreen() {
         </TouchableOpacity>
       </View>
 
+      {!online && <Text style={styles.err}>Connection lost. Reconnecting...</Text>}
       {error && <Text style={styles.err}>{error}</Text>}
       <MobileFormatRulesAndGuide
         formatId="bughouse"
@@ -218,68 +160,35 @@ export default function MobileBughouseRoomScreen() {
       </View>
 
       <View style={styles.clockBar}>
-        <Text style={styles.sub}>Board A: {fmtClock(room.clocks.aWhiteMs)} / {fmtClock(room.clocks.aBlackMs)}</Text>
-        <Text style={styles.sub}>Board B: {fmtClock(room.clocks.bWhiteMs)} / {fmtClock(room.clocks.bBlackMs)}</Text>
+        <Text style={styles.sub}>Board A: {formatClock(aWhite)} / {formatClock(aBlack)}</Text>
+        <Text style={styles.sub}>Board B: {formatClock(bWhite)} / {formatClock(bBlack)}</Text>
       </View>
 
       <MobileBoard
         fen={activeBoard.fen}
         orientation={viewPartner ? (myColor === "w" ? "black" : "white") : myColor === "b" ? "black" : "white"}
         movableColor={isMyTurn ? (myColor === "w" ? "white" : "black") : "none"}
-        dests={legal.dests}
+        dests={dests}
+        dropSquares={isMyTurn && dropRole ? (legal?.dropDests[dropRole] ?? null) : null}
+        onDropSquare={(to) => {
+          emit("move", { move: { kind: "drop", role: dropRole, to } });
+          setDropRole(null);
+        }}
         lastMove={activeBoard.lastMove}
-        onMove={(from, to, promotion) =>
-          void emitSocket("bh:move", {
-            roomId: room.id,
-            playerId,
-            boardId: myBoardId,
-            move: { kind: "normal", from, to, promotion },
-          })
-        }
+        onMove={(from, to, promotion) => {
+          setDropRole(null);
+          emit("move", { move: { kind: "normal", from, to, promotion } });
+        }}
       />
 
       {!viewPartner && (
         <View style={styles.pocketCard}>
-          <Text style={styles.section}>YOUR RESERVE POCKET (TAP PIECE THEN TARGET SQUARE)</Text>
-          <View style={styles.pocketRow}>
-            {POCKETS.map((p) => {
-              const cnt = myPocket[p.role];
-              const active = dropRole === p.role;
-              return (
-                <TouchableOpacity
-                  key={p.role}
-                  disabled={!isMyTurn || cnt <= 0}
-                  onPress={() => setDropRole((prev) => (prev === p.role ? null : p.role))}
-                  style={[styles.pocketBtn, active && styles.pocketActive, (!isMyTurn || cnt <= 0) && { opacity: 0.4 }]}
-                >
-                  <Text style={styles.pocketText}>
-                    {p.icon} ×{cnt}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {dropRole && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {(legal.dropDests[dropRole] ?? []).slice(0, 24).map((sq) => (
-                <TouchableOpacity
-                  key={sq}
-                  style={styles.dropSqBtn}
-                  onPress={() => {
-                    void emitSocket("bh:move", {
-                      roomId: room.id,
-                      playerId,
-                      boardId: myBoardId,
-                      move: { kind: "drop", role: dropRole, to: sq },
-                    });
-                    setDropRole(null);
-                  }}
-                >
-                  <Text style={styles.dropSqText}>@{sq}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
+          <Text style={styles.section}>YOUR RESERVE (TAP A PIECE, THEN A SQUARE)</Text>
+          <MobilePocket
+            counts={myPocket}
+            selected={isMyTurn ? dropRole : null}
+            onSelect={isMyTurn ? setDropRole : undefined}
+          />
         </View>
       )}
 
@@ -292,19 +201,14 @@ export default function MobileBughouseRoomScreen() {
                 key={c}
                 style={styles.calloutBtn}
                 onPress={() =>
-                  void emitSocket("bh:team_chat", {
-                    roomId: room.id,
-                    team: myTeam,
-                    sender: playerName,
-                    text: c,
-                  })
+                  emit("team_chat", { text: c })
                 }
               >
                 <Text style={styles.calloutText}>{c}</Text>
               </TouchableOpacity>
             ))}
           </View>
-          {teamMsgs.map((m) => (
+          {teamChat.slice(-8).map((m) => (
             <Text key={m.id} style={styles.teamMsg}>
               {m.sender}: {m.text}
             </Text>
@@ -335,13 +239,7 @@ export default function MobileBughouseRoomScreen() {
                   <TouchableOpacity
                     style={styles.claimBtn}
                     onPress={() =>
-                      void emitSocket("bh:claim_seat", {
-                        roomId: room.id,
-                        seat: s.key,
-                        playerId,
-                        name: playerName,
-                        rating: playerRating,
-                      })
+                      emit("claim_seat", { seat: s.key })
                     }
                   >
                     <Text style={styles.claimText}>Claim</Text>
@@ -356,26 +254,38 @@ export default function MobileBughouseRoomScreen() {
           <View style={styles.row}>
             <TouchableOpacity
               style={[styles.btnSec, { flex: 1 }]}
-              onPress={() => void emitSocket("bh:fill_bots", { roomId: room.id })}
+              onPress={() => emit("fill_bots")}
             >
               <Text style={styles.btnSecText}>Fill Bots</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.btnPrim, { flex: 1 }]}
-              onPress={() => void emitSocket("bh:start", { roomId: room.id })}
+              onPress={() => emit("start")}
             >
               <Text style={styles.btnPrimText}>Start Match</Text>
             </TouchableOpacity>
           </View>
         )}
 
+        {room.status === "LIVE" && mySeat && (
+          <TouchableOpacity
+            style={styles.btnSec}
+            onPress={() => {
+              if (confirmResign) emit("resign");
+              setConfirmResign(!confirmResign);
+            }}
+          >
+            <Text style={styles.btnSecText}>{confirmResign ? "Tap again to resign for your team" : "Resign"}</Text>
+          </TouchableOpacity>
+        )}
+
         {room.status === "COMPLETED" && (
           <TouchableOpacity
             style={styles.btnPrim}
-            onPress={() => void emitSocket("bh:rematch", { roomId: room.id })}
+            onPress={() => emit("rematch")}
           >
             <Text style={styles.btnPrimText}>
-              {room.resultReason || "Match Over"} • Tap for Rematch
+              {room.winnerTeam === "DRAW" ? "Draw" : `Team ${room.winnerTeam} wins`} • {room.resultReason || "Match over"} • Tap for Rematch
             </Text>
           </TouchableOpacity>
         )}

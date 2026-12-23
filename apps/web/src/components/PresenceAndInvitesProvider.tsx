@@ -1,10 +1,11 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Brain, Check, Swords, UserPlus, X } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { getGuestId } from "@/lib/guest";
 import { getChess7Socket } from "@/lib/socket";
 
 export interface FriendItem {
@@ -50,7 +51,7 @@ const PresenceContext = createContext<PresenceContextValue | null>(null);
 export function PresenceAndInvitesProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, refreshMe, setPendingFriendCount } = useAuth();
+  const { user, loading, refreshMe, setPendingFriendCount } = useAuth();
   const [friends, setFriends] = useState<FriendItem[]>([]);
   const [incomingInvite, setIncomingInvite] = useState<IncomingMatchInvite | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -66,14 +67,8 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
       setActiveGameBanner(null);
       return;
     }
-    let guestId = "";
-    try {
-      guestId = sessionStorage.getItem("chess7_guest_id") || localStorage.getItem("chess7_guest_id") || "";
-    } catch {
-      // ignore
-    }
-    if (!user && !guestId) return;
-
+    if (loading) return;
+    const guestId = user ? "" : getGuestId();
     const qs = guestId ? `?guestId=${encodeURIComponent(guestId)}` : "";
     void apiFetch<{
       activeGame: { id: string; whiteName: string; blackName: string } | null;
@@ -84,15 +79,27 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
           return;
         }
         setActiveGameBanner(res.activeGame);
-        if (pathname === "/" || pathname === "/play") {
+        // Jump back in once per game. After that the banner is enough, so the player is never
+        // stuck being sent back whenever they open the home or play page.
+        const key = `chess7_resumed_${res.activeGame.id}`;
+        let resumed = true;
+        try {
+          resumed = sessionStorage.getItem(key) === "1";
+          sessionStorage.setItem(key, "1");
+        } catch {
+          // storage blocked: rely on the banner
+        }
+        if (!resumed && (pathname === "/" || pathname === "/play")) {
           router.replace(`/game/${res.activeGame.id}`);
         }
       })
       .catch(() => {});
-  }, [user, pathname, router]);
+  }, [user, loading, pathname, router]);
 
-  const refreshFriends = async () => {
-    if (!user) {
+  const userId = user?.id;
+  // Stable identity: pages load data in effects that depend on it.
+  const refreshFriends = useCallback(async () => {
+    if (!userId) {
       setFriends([]);
       return;
     }
@@ -106,7 +113,7 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
     } catch {
       // ignore if offline
     }
-  };
+  }, [userId, setPendingFriendCount]);
 
   useEffect(() => {
     void refreshFriends();
@@ -159,6 +166,21 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
       router.push(`/game/${gameId}?color=${color}`);
     };
 
+    const onInviteError = ({ error }: { error: string }) => {
+      setToastMsg(error);
+      setTimeout(() => setToastMsg(null), 5000);
+    };
+
+    const onPairing = (p: { gameId: string; round: number; tournamentName: string }) => {
+      setToastMsg(`${p.tournamentName}: round ${p.round} is starting!`);
+      setTimeout(() => setToastMsg(null), 5000);
+      router.push(`/game/${p.gameId}`);
+    };
+
+    const onFriendRemoved = () => void refreshFriends();
+    // Statuses may have changed while the connection was down.
+    const onConnect = () => void refreshFriends();
+
     const onInviteDeclined = ({ byUsername }: { byUsername: string }) => {
       setToastMsg(`${byUsername} declined your match invite.`);
       setTimeout(() => setToastMsg(null), 4000);
@@ -170,6 +192,10 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
     socket.on("match:invite_received", onInviteReceived);
     socket.on("match:invite_created", onInviteCreated);
     socket.on("match:invite_declined", onInviteDeclined);
+    socket.on("match:invite_error", onInviteError);
+    socket.on("tournament:pairing", onPairing);
+    socket.on("friend:removed", onFriendRemoved);
+    socket.on("connect", onConnect);
 
     return () => {
       socket.off("presence:update", onPresence);
@@ -178,6 +204,10 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
       socket.off("match:invite_received", onInviteReceived);
       socket.off("match:invite_created", onInviteCreated);
       socket.off("match:invite_declined", onInviteDeclined);
+      socket.off("match:invite_error", onInviteError);
+      socket.off("tournament:pairing", onPairing);
+      socket.off("friend:removed", onFriendRemoved);
+      socket.off("connect", onConnect);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, router]);

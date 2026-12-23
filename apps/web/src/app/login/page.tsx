@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Crown, LogIn } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
+import { safeNextPath } from "@/lib/safeNextPath";
 
 function LoginForm() {
   const router = useRouter();
   const search = useSearchParams();
-  const nextPath = search.get("next") || "/play";
+  const nextPath = safeNextPath(search.get("next"));
   const { login } = useAuth();
 
   const [identifier, setIdentifier] = useState("");

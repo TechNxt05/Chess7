@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   FORMAT_RULES,
   type ChessFormatId,
@@ -8,6 +9,13 @@ import {
   type GuideTriggerEvent,
 } from "@chess7/chess-engine";
 import { BookOpen, ChevronRight, HelpCircle, Sparkles, X } from "lucide-react";
+
+const COACH_SLOT_ID = "coach-slot";
+
+/** Marks the place on a game page where the first-games coaching cards appear. */
+export function CoachSlot() {
+  return <div id={COACH_SLOT_ID} className="mx-auto w-full max-w-[520px] empty:hidden" />;
+}
 
 const STORAGE_KEY = "chess7_format_plays_v1";
 
@@ -78,6 +86,10 @@ export function FormatRulesAndGuide({
     }
   }, [guideOpen, currentStep, triggerEvent, stepIdx, spec.onboardingSteps.length]);
 
+  // The cards go where the page put <CoachSlot />: floating ones covered buttons during play.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById(COACH_SLOT_ID)), []);
+
   return (
     <>
       {/* ? Rules Button */}
@@ -93,78 +105,85 @@ export function FormatRulesAndGuide({
         <span>Rules</span>
       </button>
 
-      {/* First-5-Plays Live Event Tip */}
-      {playCount <= 5 && liveCoachTip && liveCoachTip !== dismissedTip && (
-        <div className="fixed bottom-40 right-4 z-40 w-[310px] max-w-[calc(100vw-2rem)] rounded-2xl border border-cyan-400/50 bg-slate-950/95 p-3 shadow-2xl backdrop-blur-md md:bottom-44">
-          <div className="flex items-start justify-between gap-2">
-            <span className="rounded-full bg-cyan-400/20 px-2 py-0.5 text-[10px] font-black text-cyan-300">
-              Live Coach • Game {playCount}/5
-            </span>
-            <button
-              type="button"
-              onClick={() => setDismissedTip(liveCoachTip)}
-              className="text-slate-400 hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-slate-100">
-            {liveCoachTip}
-          </p>
-        </div>
-      )}
+      {slot &&
+        createPortal(
+          <>
+            {/* First-5-Plays Live Event Tip */}
+            {!guideOpen && playCount <= 5 && liveCoachTip && liveCoachTip !== dismissedTip && (
+              <div className="rounded-2xl border border-cyan-400/50 bg-slate-950/95 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="rounded-full bg-cyan-400/20 px-2 py-0.5 text-[10px] font-black text-cyan-300">
+                    Live Coach • Game {playCount}/5
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedTip(liveCoachTip)}
+                    aria-label="Close tip"
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-slate-100">
+                  {liveCoachTip}
+                </p>
+              </div>
+            )}
 
-      {/* First-5-Plays Interactive Coach Box */}
-      {guideOpen && currentStep && (
-        <div className="fixed bottom-20 right-4 z-40 w-[310px] max-w-[calc(100vw-2rem)] rounded-2xl border border-amber-400/50 bg-slate-950/95 p-3.5 shadow-2xl backdrop-blur-md md:bottom-6">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
-              <Sparkles className="h-3 w-3" />
-              {AREA_LABELS[currentStep.targetArea]}
-            </span>
-            <button
-              type="button"
-              onClick={() => setGuideOpen(false)}
-              className="text-slate-400 hover:text-white"
-              aria-label="Close guide"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+            {/* First-5-Plays Interactive Coach Box */}
+            {guideOpen && currentStep && (
+              <div className="rounded-2xl border border-amber-400/50 bg-slate-950/95 p-3.5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                    <Sparkles className="h-3 w-3" />
+                    {AREA_LABELS[currentStep.targetArea]}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setGuideOpen(false)}
+                    className="text-slate-400 hover:text-white"
+                    aria-label="Close guide"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
-          <div className="text-xs font-black text-white">{currentStep.title}</div>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-300">{currentStep.body}</p>
+                <div className="text-xs font-black text-white">{currentStep.title}</div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-300">{currentStep.body}</p>
 
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <span className="text-[10px] font-bold text-slate-400">
-              Step {stepIdx + 1}/{spec.onboardingSteps.length} • Game {Math.min(playCount, 5)}/5
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setGuideOpen(false)}
-                className="rounded-lg px-2 py-1 text-[10px] font-bold text-slate-400 hover:text-white"
-              >
-                Skip
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (stepIdx + 1 < spec.onboardingSteps.length) {
-                    setStepIdx((s) => s + 1);
-                  } else {
-                    setGuideOpen(false);
-                  }
-                }}
-                className="inline-flex items-center gap-0.5 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950 hover:bg-amber-300"
-              >
-                {stepIdx + 1 < spec.onboardingSteps.length ? "Next" : "Got it"}
-                <ChevronRight className="h-3 w-3" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold text-slate-400">
+                    Step {stepIdx + 1}/{spec.onboardingSteps.length} • Game {Math.min(playCount, 5)}/5
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setGuideOpen(false)}
+                      className="rounded-lg px-2 py-1 text-[10px] font-bold text-slate-400 hover:text-white"
+                    >
+                      Skip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (stepIdx + 1 < spec.onboardingSteps.length) {
+                          setStepIdx((s) => s + 1);
+                        } else {
+                          setGuideOpen(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-0.5 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950 hover:bg-amber-300"
+                    >
+                      {stepIdx + 1 < spec.onboardingSteps.length ? "Next" : "Got it"}
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>,
+          slot
+        )}
 
       {/* Full Format Rules Modal */}
       {showRulesModal && (

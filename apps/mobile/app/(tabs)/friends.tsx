@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { apiFetch, buildFriendInviteUrl } from "../../src/lib/api";
+import { getMobileSocket } from "../../src/lib/socket";
 import { useMobileAuth } from "../../src/context/AuthContext";
 
 interface FriendItem {
@@ -8,7 +9,7 @@ interface FriendItem {
   id: string;
   username: string;
   friendCode: string;
-  online?: boolean;
+  status?: "ONLINE" | "IN_GAME" | "OFFLINE";
 }
 
 export default function FriendsTab() {
@@ -31,7 +32,26 @@ export default function FriendsTab() {
 
   useEffect(() => {
     void loadFriends();
+    const socket = getMobileSocket();
+    const reload = () => void loadFriends();
+    const events = ["connect", "presence:update", "friend:request_received", "friend:accepted", "friend:removed"];
+    for (const e of events) socket.on(e, reload);
+    return () => {
+      for (const e of events) socket.off(e, reload);
+    };
   }, [loadFriends]);
+
+  const challenge = (friend: FriendItem) => {
+    getMobileSocket().emit("match:invite", {
+      toUserId: friend.id,
+      variant: "standard",
+      baseSeconds: 300,
+      incrementSeconds: 0,
+      colorPref: "random",
+      allowTakeback: true,
+    });
+    setMsg(`Challenging ${friend.username} to a 5+0 game...`);
+  };
 
   const shareInviteLink = async () => {
     try {
@@ -63,7 +83,7 @@ export default function FriendsTab() {
     await apiFetch(`/api/friends/${id}/respond`, {
       method: "POST",
       body: JSON.stringify({ action }),
-    }).catch(() => undefined);
+    }).catch((err) => setMsg(err instanceof Error ? err.message : "Could not answer the request"));
     await loadFriends();
   };
 
@@ -131,7 +151,16 @@ export default function FriendsTab() {
         {friends.map((f) => (
           <View key={f.friendshipId} style={styles.friendRow}>
             <Text style={styles.friendName}>{f.username}</Text>
-            <Text style={styles.sub}>{f.online ? "Online" : "Offline"}</Text>
+            <View style={styles.row}>
+              <Text style={styles.sub}>
+                {f.status === "IN_GAME" ? "Playing" : f.status === "ONLINE" ? "Online" : "Offline"}
+              </Text>
+              {f.status === "ONLINE" && (
+                <TouchableOpacity style={styles.acceptBtn} onPress={() => challenge(f)}>
+                  <Text style={styles.secondaryText}>Play</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         ))}
       </View>

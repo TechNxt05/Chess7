@@ -9,6 +9,7 @@ import {
   ratings,
 } from "../db/schema.js";
 import { getAuthUser } from "../lib/auth.js";
+import { str } from "../lib/http.js";
 import { CURATED_PUZZLES } from "./curatedSeed.js";
 import {
   PUZZLE_THEME_CATALOG,
@@ -113,8 +114,9 @@ export async function registerPuzzleRoutes(app: FastifyInstance): Promise<void> 
         if (theme && p.primaryTheme !== theme && !p.themes.includes(theme)) return false;
         if (difficulty && p.difficulty !== difficulty) return false;
         return true;
-      }).sort((a, b) => a.rating - b.rating);
-      return { puzzles: filtered.slice(0, limit) };
+      });
+      const deck = filtered.sort(() => Math.random() - 0.5).slice(0, limit);
+      return { puzzles: deck.sort((a, b) => a.rating - b.rating) };
     }
 
     const conditions = [];
@@ -133,10 +135,11 @@ export async function registerPuzzleRoutes(app: FastifyInstance): Promise<void> 
       .select()
       .from(puzzles)
       .where(whereClause)
-      .orderBy(asc(puzzles.rating))
+      .orderBy(sql`random()`)
       .limit(limit);
 
-    return { puzzles: rows };
+    // A fresh random deck each run, still going from easy to hard.
+    return { puzzles: rows.sort((a, b) => a.rating - b.rating) };
   });
 
   // GET /api/puzzles/stats — Authenticated user's puzzle stats & personal records
@@ -220,8 +223,16 @@ export async function registerPuzzleRoutes(app: FastifyInstance): Promise<void> 
       .from(puzzleUserStats)
       .where(eq(puzzleUserStats.userId, auth.userId));
 
+    const [seen] = await db
+      .select({ id: puzzleAttempts.id })
+      .from(puzzleAttempts)
+      .where(and(eq(puzzleAttempts.userId, auth.userId), eq(puzzleAttempts.puzzleId, id)))
+      .limit(1);
     const ratingBefore = existing?.rating ?? 1200;
-    const upd = computePuzzleRatingUpdate(ratingBefore, puzzleRow.rating, solved);
+    // Only the first try is rated. Otherwise replaying a known puzzle would raise the rating forever.
+    const upd = seen
+      ? { newRating: ratingBefore, delta: 0 }
+      : computePuzzleRatingUpdate(ratingBefore, puzzleRow.rating, solved);
     const nextStreak = solved ? (existing?.currentStreak ?? 0) + 1 : 0;
     const nextBestStreak = Math.max(existing?.bestStreak ?? 0, nextStreak);
     const nextTotalSolved = (existing?.totalSolved ?? 0) + (solved ? 1 : 0);
@@ -260,15 +271,25 @@ export async function registerPuzzleRoutes(app: FastifyInstance): Promise<void> 
         .where(eq(puzzleUserStats.userId, auth.userId));
     }
 
-    // Also sync PUZZLE category in ratings table if present
-    await db
+    // Keep the PUZZLE row in the ratings table in step, creating it on the first attempt.
+    const synced = await db
       .update(ratings)
       .set({
         rating: upd.newRating,
         gamesPlayed: nextTotalAttempted,
         wins: nextTotalSolved,
       })
-      .where(and(eq(ratings.userId, auth.userId), eq(ratings.category, "PUZZLE")));
+      .where(and(eq(ratings.userId, auth.userId), eq(ratings.category, "PUZZLE")))
+      .returning({ id: ratings.id });
+    if (synced.length === 0) {
+      await db.insert(ratings).values({
+        userId: auth.userId,
+        category: "PUZZLE",
+        rating: upd.newRating,
+        gamesPlayed: nextTotalAttempted,
+        wins: nextTotalSolved,
+      });
+    }
 
     return {
       ratingBefore,
@@ -301,8 +322,13 @@ export async function registerPuzzleRoutes(app: FastifyInstance): Promise<void> 
     const durationMs = Math.max(0, Math.floor(Number(body.durationMs) || 0));
     const highestPuzzleRating = Math.max(400, Math.floor(Number(body.highestPuzzleRating) || 1200));
 
+    // Nobody solves a puzzle in under 0.4s on average, so such a score did not come from the game.
+    if (score > 500 || score * 400 > durationMs) {
+      return reply.code(400).send({ error: "That score does not match the time played" });
+    }
+
     const auth = getAuthUser(req);
-    const playerName = auth?.username || body.playerName?.trim() || "Guest";
+    const playerName = auth?.username || str(body.playerName, 24) || "Guest";
 
     if (!db) {
       return { ok: true, score, mode, playerName, isNewBest: false };

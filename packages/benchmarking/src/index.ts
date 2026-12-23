@@ -108,3 +108,32 @@ export function toCsv(rows: Array<Record<string, unknown>>): string {
     ...rows.map((row) => headers.map((h) => escape(row[h])).join(",")),
   ].join("\n");
 }
+
+/** Models that can play whole games. Chat models (Gemini, Groq, OpenRouter) only comment. */
+export const COMPETITOR_MODELS: Record<string, string> = {
+  "stockfish-wasm": "Stockfish 19 (Browser)",
+  laya: "Laya",
+  jev: "Jev",
+  "stockfish-native": "Stockfish 19 (Worker)",
+  lc0: "Lc0",
+  maia: "Maia",
+  berserk: "Berserk",
+};
+
+/**
+ * A competitor id is a model id. The browser engine may carry a skill level from 0 to 20
+ * ("stockfish-wasm:5"), so opponents of different strength exist without any server engine.
+ */
+export function parseCompetitor(id: unknown): { modelId: string; skill?: number } | null {
+  if (typeof id !== "string") return null;
+  if (Object.hasOwn(COMPETITOR_MODELS, id)) return { modelId: id };
+  const m = /^stockfish-wasm:(\d|1\d|20)$/.exec(id);
+  return m ? { modelId: "stockfish-wasm", skill: Number(m[1]) } : null;
+}
+
+export function competitorLabel(id: string): string {
+  const parsed = parseCompetitor(id);
+  if (!parsed) return id;
+  const name = COMPETITOR_MODELS[parsed.modelId];
+  return parsed.skill === undefined ? name : `Stockfish 19 (Skill ${parsed.skill})`;
+}

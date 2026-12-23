@@ -1,5 +1,4 @@
-import { Chess as ChessJs } from "chess.js";
-import { parseUci } from "chessops/util";
+import { makeSquare, parseSquare, parseUci } from "chessops/util";
 import { parseFen, makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { chessgroundDests } from "chessops/compat";
@@ -21,7 +20,42 @@ import {
   detectChessOpening,
   detectTacticsFromFen,
 } from "./openings.js";
-import type { Chess7GameState, Chess7MoveRecord, ChessVariant } from "./types.js";
+import type {
+  Chess7DropRole,
+  Chess7GameState,
+  Chess7MoveRecord,
+  Chess7Pockets,
+  ChessVariant,
+} from "./types.js";
+
+const STANDARD_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+const DROP_LETTER: Record<Chess7DropRole, string> = {
+  pawn: "P",
+  knight: "N",
+  bishop: "B",
+  rook: "R",
+  queen: "Q",
+};
+export const DROP_ROLES = Object.keys(DROP_LETTER) as Chess7DropRole[];
+
+const ROLE_CHAR = {
+  pawn: "p",
+  knight: "n",
+  bishop: "b",
+  rook: "r",
+  queen: "q",
+  king: "k",
+} as const;
+
+const VARIANT_WIN_REASON: Partial<Record<ChessVariant, string>> = {
+  kingofthehill: "King reached the hill",
+  threecheck: "Three checks delivered",
+  atomic: "King exploded",
+  antichess: "Lost all pieces or ran out of moves",
+  horde: "Horde destroyed",
+  racingkings: "King won the race",
+};
 
 function createOpsPosition(variant: ChessVariant, fen?: string): Position {
   if (!fen) {
@@ -143,6 +177,170 @@ export function getLegalDestsMap(variant: ChessVariant, fen: string): Map<string
   }
 }
 
+/** Returns true when `fen` is a playable starting position (legal and not already over). */
+export function isPlayableFen(variant: ChessVariant, fen: string): boolean {
+  try {
+    const pos = createOpsPosition(variant, fen);
+    return !pos.isEnd();
+  } catch {
+    return false;
+  }
+}
+
+/** Crazyhouse reserve pieces for both sides. Null for variants without drops. */
+export function getPockets(variant: ChessVariant, fen: string): Chess7Pockets | null {
+  if (variant !== "crazyhouse") return null;
+  try {
+    const pos = createOpsPosition(variant, fen);
+    const side = (c: "white" | "black") =>
+      Object.fromEntries(DROP_ROLES.map((r) => [r, pos.pockets?.[c][r] ?? 0])) as Record<
+        Chess7DropRole,
+        number
+      >;
+    return { white: side("white"), black: side("black") };
+  } catch {
+    return null;
+  }
+}
+
+/** Squares where the side to move may drop `role` (Crazyhouse only). */
+export function getDropDests(variant: ChessVariant, fen: string, role: Chess7DropRole): string[] {
+  if (variant !== "crazyhouse") return [];
+  try {
+    const pos = createOpsPosition(variant, fen);
+    if (!pos.pockets || pos.pockets[pos.turn][role] <= 0) return [];
+    const out: string[] = [];
+    for (let to = 0; to < 64; to++) if (pos.isLegal({ role, to })) out.push(makeSquare(to));
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export interface LegalMoveInfo {
+  from: string;
+  to: string;
+  promotion?: "q";
+  piece: "p" | "n" | "b" | "r" | "q" | "k";
+  san: string;
+  isCapture: boolean;
+}
+
+/**
+ * Lichess and some engines write castling as "king takes rook" (e1h1). chess.js only accepts the
+ * two-square form (e1g1), so convert it when the piece really is a king on its home square.
+ */
+export function toStandardCastlingUci(fen: string, uci: string): string {
+  const fixed = { e1h1: "e1g1", e1a1: "e1c1", e8h8: "e8g8", e8a8: "e8c8" }[uci];
+  if (!fixed) return uci;
+  const pieces = parseFenPieces(fen);
+  const king = pieces.get(uci.slice(0, 2));
+  const rook = pieces.get(uci.slice(2, 4));
+  return king?.type === "k" && rook?.type === "r" && rook.color === king.color ? fixed : uci;
+}
+
+/** Every legal board move with its SAN (promotions are listed as queen only). */
+export function listLegalMoves(variant: ChessVariant, fen: string): LegalMoveInfo[] {
+  let pos: Position;
+  try {
+    pos = createOpsPosition(variant, fen);
+  } catch {
+    return [];
+  }
+  const out: LegalMoveInfo[] = [];
+  for (const [from, squares] of pos.allDests()) {
+    const role = pos.board.get(from)?.role;
+    if (!role) continue;
+    for (const to of squares) {
+      const promotes = role === "pawn" && (to < 8 || to >= 56);
+      const san = makeSan(pos, { from, to, promotion: promotes ? "queen" : undefined });
+      out.push({
+        from: makeSquare(from),
+        to: makeSquare(to),
+        promotion: promotes ? "q" : undefined,
+        piece: ROLE_CHAR[role],
+        san,
+        isCapture: san.includes("x"),
+      });
+    }
+  }
+  return out;
+}
+
+/** False when `color` could never win from this position (used to score timeouts as draws). */
+export function hasWinningMaterial(variant: ChessVariant, fen: string, color: "w" | "b"): boolean {
+  try {
+    return !createOpsPosition(variant, fen).hasInsufficientMaterial(color === "w" ? "white" : "black");
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Variant-agnostic piece placement from any FEN, including Crazyhouse pockets, promoted-piece
+ * markers and kingless positions that chess.js refuses to load.
+ */
+export function parseFenPieces(
+  fen: string
+): Map<string, { color: "w" | "b"; type: "p" | "n" | "b" | "r" | "q" | "k" }> {
+  const out = new Map<string, { color: "w" | "b"; type: "p" | "n" | "b" | "r" | "q" | "k" }>();
+  const placement = (fen.split(" ")[0] ?? "").split("[")[0]!;
+  placement
+    .split("/")
+    .slice(0, 8)
+    .forEach((row, r) => {
+      let file = 0;
+      for (const ch of row) {
+        if (/\d/.test(ch)) file += Number(ch);
+        else if (/[pnbrqk]/i.test(ch)) {
+          out.set(`${String.fromCharCode(97 + file)}${8 - r}`, {
+            color: ch === ch.toUpperCase() ? "w" : "b",
+            type: ch.toLowerCase() as "p" | "n" | "b" | "r" | "q" | "k",
+          });
+          file += 1;
+        }
+      }
+    });
+  return out;
+}
+
+function makeMovetext(moves: Array<{ moveNumber: number; color: "w" | "b"; san: string }>): string {
+  return moves
+    .map((m, idx) =>
+      m.color === "w" ? `${m.moveNumber}. ${m.san}` : idx === 0 ? `${m.moveNumber}... ${m.san}` : m.san
+    )
+    .join(" ");
+}
+
+/** PGN that other tools can replay: adds the FEN header when the game had a custom start. */
+export function buildGamePgn(
+  state: Pick<
+    Chess7GameState,
+    "whiteName" | "blackName" | "result" | "initialFen" | "variant" | "moves"
+  >
+): string {
+  const clean = (v: string) => v.replace(/["\\\r\n]/g, " ").trim();
+  const headers = [
+    `[Event "Chess7 Game"]`,
+    `[Site "Chess7"]`,
+    `[White "${clean(state.whiteName)}"]`,
+    `[Black "${clean(state.blackName)}"]`,
+    `[Result "${state.result}"]`,
+  ];
+  if (state.variant !== "standard") headers.push(`[Variant "${state.variant}"]`);
+  if (state.initialFen !== STANDARD_START_FEN) {
+    headers.push(`[SetUp "1"]`, `[FEN "${state.initialFen}"]`);
+  }
+  return `${headers.join("\n")}\n\n${`${makeMovetext(state.moves)} ${state.result}`.trim()}`;
+}
+
+function initialClocks(baseSeconds: number, isArmageddon: boolean) {
+  return {
+    whiteTimeMs: baseSeconds * 1000,
+    blackTimeMs: (isArmageddon ? Math.max(Math.min(60, baseSeconds), baseSeconds - 60) : baseSeconds) * 1000,
+  };
+}
+
 export function createInitialGameState(params: {
   id: string;
   variant?: ChessVariant;
@@ -162,10 +360,7 @@ export function createInitialGameState(params: {
   const incrementSeconds = params.incrementSeconds ?? 0;
   const isArmageddon = Boolean(params.isArmageddon);
   const initialFen = params.initialFen ?? getInitialFenForVariant(variant);
-  const whiteTimeMs = baseSeconds * 1000;
-  const blackTimeMs = isArmageddon
-    ? Math.max(60, baseSeconds - 60) * 1000
-    : baseSeconds * 1000;
+  const { whiteTimeMs, blackTimeMs } = initialClocks(baseSeconds, isArmageddon);
 
   return {
     id: params.id,
@@ -206,14 +401,12 @@ export function applyVariantMove(
     from: string;
     to: string;
     promotion?: "q" | "r" | "b" | "n";
+    /** Crazyhouse: drop this reserve piece on `to` (`from` is ignored). */
+    drop?: Chess7DropRole;
     elapsedMs?: number;
   }
 ): Chess7GameState | null {
   if (prev.status === "COMPLETED" || prev.status === "ABORTED") return null;
-
-  const uciStr = `${input.from}${input.to}${input.promotion ?? ""}`;
-  const move = parseUci(uciStr);
-  if (!move) return null;
 
   let pos: Position;
   try {
@@ -222,26 +415,30 @@ export function applyVariantMove(
     return null;
   }
 
+  if (input.drop && (prev.variant !== "crazyhouse" || !DROP_LETTER[input.drop])) return null;
+  // Clients may send a promotion piece with any move; keep it only for real pawn promotions.
+  const fromSq = input.drop ? undefined : parseSquare(input.from);
+  const promotes =
+    fromSq !== undefined && pos.board.get(fromSq)?.role === "pawn" && /[18]$/.test(input.to);
+  const promotion = promotes ? input.promotion : undefined;
+  const uciStr = input.drop
+    ? `${DROP_LETTER[input.drop]}@${input.to}`
+    : `${input.from}${input.to}${promotion ?? ""}`;
+  const move = parseUci(uciStr);
+  if (!move) return null;
+
   if (!pos.isLegal(move)) return null;
 
   const moverColor = pos.turn === "white" ? "w" : "b";
   const san = makeSan(pos, move);
-  const pieceAtFrom = "from" in move ? pos.board.get(move.from)?.role ?? "pawn" : "pawn";
-  const pieceCharMap: Record<string, string> = {
-    pawn: "p",
-    knight: "n",
-    bishop: "b",
-    rook: "r",
-    queen: "q",
-    king: "k",
-  };
-  const pieceChar = pieceCharMap[pieceAtFrom] ?? "p";
+  const pieceChar = ROLE_CHAR["from" in move ? pos.board.get(move.from)?.role ?? "pawn" : move.role];
 
   pos.play(move);
   const fenAfter = makeFen(pos.toSetup());
 
   const ply = prev.moves.length + 1;
-  const moveNumber = Math.ceil(ply / 2);
+  const startsWithBlack = prev.initialFen.split(" ")[1] === "b";
+  const moveNumber = Math.floor((ply - 1 + (startsWithBlack ? 1 : 0)) / 2) + 1;
   const isCheck = pos.isCheck();
   const isEnd = pos.isEnd();
   const outcome = pos.outcome();
@@ -272,11 +469,11 @@ export function applyVariantMove(
     ply,
     moveNumber,
     color: moverColor,
-    from: input.from,
+    from: input.drop ? input.to : input.from,
     to: input.to,
     uci: uciStr,
     san,
-    promotion: input.promotion,
+    promotion,
     fenAfter,
     whiteTimeMs,
     blackTimeMs,
@@ -306,14 +503,14 @@ export function applyVariantMove(
         ? checkmatePattern
           ? `Checkmate (${checkmatePattern})`
           : "Checkmate"
-        : `${prev.variant} victory`;
+        : VARIANT_WIN_REASON[prev.variant] ?? "Variant victory";
     } else if (outcome.winner === "black") {
       result = "0-1";
       resultReason = isCheckmate
         ? checkmatePattern
           ? `Checkmate (${checkmatePattern})`
           : "Checkmate"
-        : `${prev.variant} victory`;
+        : VARIANT_WIN_REASON[prev.variant] ?? "Variant victory";
     } else {
       isDraw = true;
       result = prev.isArmageddon ? "0-1" : "1/2-1/2";
@@ -325,31 +522,27 @@ export function applyVariantMove(
             ? "Insufficient Material"
             : "Draw";
     }
-  } else if (prev.variant === "standard") {
-    const posKey = (f: string) => f.split(" ").slice(0, 4).join(" ");
+  } else {
+    // Position identity ignores the move counters but keeps pockets, castling, en passant and
+    // remaining checks, so repetition is counted correctly in every variant.
+    const posKey = (f: string) => f.split(" ").slice(0, -2).join(" ");
     const targetKey = posKey(fenAfter);
     const occurrences =
       (posKey(prev.initialFen) === targetKey ? 1 : 0) +
       prev.moves.reduce((acc, m) => acc + (posKey(m.fenAfter) === targetKey ? 1 : 0), 0) +
       1;
-    const halfmoveClock = Number(fenAfter.split(" ")[4] ?? 0);
 
-    if (occurrences >= 3) {
+    const drawReason =
+      occurrences >= 3 ? "Threefold Repetition" : pos.halfmoves >= 100 ? "Fifty-Move Rule" : null;
+    if (drawReason) {
       status = "COMPLETED";
       isDraw = true;
       result = prev.isArmageddon ? "0-1" : "1/2-1/2";
-      resultReason = "Threefold Repetition";
-    } else if (halfmoveClock >= 100) {
-      status = "COMPLETED";
-      isDraw = true;
-      result = prev.isArmageddon ? "0-1" : "1/2-1/2";
-      resultReason = "Fifty-Move Rule";
+      resultReason = prev.isArmageddon ? `${drawReason} (Black wins Armageddon)` : drawReason;
     }
   }
 
-  const pgn = nextMoves
-    .map((m, idx) => (idx % 2 === 0 ? `${m.moveNumber}. ${m.san}` : m.san))
-    .join(" ");
+  const pgn = makeMovetext(nextMoves);
 
   return {
     ...prev,
@@ -389,13 +582,16 @@ export function undoLastMove(prev: Chess7GameState): Chess7GameState | null {
       status: "LIVE",
       result: "*",
       resultReason: null,
+      ...initialClocks(prev.baseSeconds, Boolean(prev.isArmageddon)),
+      openingEco: null,
+      openingName: null,
+      endgameName: null,
+      checkmatePattern: null,
       moves: [],
     };
   }
   const last = nextMoves[nextMoves.length - 1];
-  const pgn = nextMoves
-    .map((m, idx) => (idx % 2 === 0 ? `${m.moveNumber}. ${m.san}` : m.san))
-    .join(" ");
+  const pgn = makeMovetext(nextMoves);
   return {
     ...prev,
     fen: last.fenAfter,
@@ -409,6 +605,7 @@ export function undoLastMove(prev: Chess7GameState): Chess7GameState | null {
     resultReason: null,
     whiteTimeMs: last.whiteTimeMs,
     blackTimeMs: last.blackTimeMs,
+    checkmatePattern: null,
     moves: nextMoves,
   };
 }

@@ -9,20 +9,15 @@ import { Brain, Copy, Flag, Loader2, Mic, RotateCcw, Undo2 } from "lucide-react"
 import { Chess7Board } from "@/components/Chess7Board";
 import { apiFetch } from "@/lib/api";
 import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
+import { LabModelOptions } from "@/components/LabModelOptions";
+import { pgnMoves, useLabAvailability } from "@/lib/labBattle";
 import { parseSpokenChessMove, startVoiceMoveRecognition } from "@/lib/voiceChess";
 
-const AI_OPPONENTS: Array<{ id: LabModelId; label: string }> = [
-  { id: "stockfish-wasm", label: "Stockfish 19 (Browser WASM — Free)" },
-  { id: "laya", label: "Laya (Open-Source System-1)" },
-  { id: "jev", label: "Jev (System-1 API)" },
-  { id: "stockfish-native", label: "Stockfish 19 (Server Worker)" },
-  { id: "lc0", label: "Leela Chess Zero (Worker)" },
-  { id: "maia", label: "Maia Chess (Human NN Worker)" },
-  { id: "berserk", label: "Berserk UCI (Worker)" },
-];
+const OPPONENTS = ["stockfish-wasm", "laya", "jev", "stockfish-native", "lc0", "maia", "berserk"];
 
 export default function ChessLabPlayPage() {
   const [opponent, setOpponent] = useState<LabModelId>("stockfish-wasm");
+  const health = useLabAvailability();
   const [playerColor, setPlayerColor] = useState<"w" | "b">("w");
   const [skillLevel, setSkillLevel] = useState(10);
   const [movetimeMs, setMovetimeMs] = useState(500);
@@ -122,6 +117,7 @@ export default function ChessLabPlayPage() {
     void makeAiMove();
     return () => {
       cancelled = true;
+      setThinking(false);
     };
   }, [fen, pgn, opponent, playerColor, isGameOver, movetimeMs, skillLevel, chess]);
 
@@ -259,11 +255,7 @@ export default function ChessLabPlayPage() {
               }}
               className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs text-white"
             >
-              {AI_OPPONENTS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
+              <LabModelOptions ids={OPPONENTS} health={health} />
             </select>
           </div>
 
@@ -328,7 +320,7 @@ export default function ChessLabPlayPage() {
               <Copy className="h-3.5 w-3.5" /> {copied ? "Copied PGN!" : "Copy PGN"}
             </button>
             <Link
-              href="/analysis"
+              href={pgn ? `/analysis?pgn=${encodeURIComponent(pgn)}` : "/analysis"}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10"
             >
               <Brain className="h-3.5 w-3.5" /> Analysis Studio
@@ -347,7 +339,7 @@ export default function ChessLabPlayPage() {
             Move History (PGN)
           </div>
           <div className="max-h-56 overflow-y-auto font-mono text-xs leading-relaxed text-slate-200">
-            {pgn || "No moves played yet."}
+            {pgnMoves(pgn) || "No moves played yet."}
           </div>
         </div>
       </div>

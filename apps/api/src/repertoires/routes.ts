@@ -70,6 +70,22 @@ export function extractCardsFromTree(
   return cards;
 }
 
+/**
+ * Both algorithms share one column with different scales: SM-2 ease (higher is easier, about
+ * 1.3-3.0) and FSRS difficulty (higher is harder, 1.3-9.5). Translate when a card changes sides.
+ */
+export function convertEase(
+  value: number,
+  card: { scheduler: string; repetitions: number; lapses: number },
+  target: "FSRS" | "SM2"
+): number {
+  const isNew = card.repetitions === 0 && card.lapses === 0;
+  if (isNew || card.scheduler === target) return value;
+  return target === "SM2"
+    ? Math.max(1.3, Math.min(3, 2.5 + (5 - value) * 0.2))
+    : Math.max(1.3, Math.min(9.5, 5 - (value - 2.5) * 5));
+}
+
 export async function ensureRepertoireTablesExist(): Promise<void> {
   if (!db) return;
   try {
@@ -103,6 +119,7 @@ export async function ensureRepertoireTablesExist(): Promise<void> {
         due_at timestamp NOT NULL DEFAULT now(),
         last_reviewed_at timestamp
       );
+      ALTER TABLE repertoire_cards ADD COLUMN IF NOT EXISTS scheduler text NOT NULL DEFAULT 'FSRS';
       CREATE INDEX IF NOT EXISTS repertoire_cards_rep_due_idx ON repertoire_cards (repertoire_id, due_at);
       CREATE INDEX IF NOT EXISTS repertoire_cards_user_idx ON repertoire_cards (user_id);
     `);
@@ -278,7 +295,7 @@ export async function registerRepertoireRoutes(app: FastifyInstance): Promise<vo
     const prevState = {
       repetitions: card.repetitions,
       intervalDays: card.intervalDays,
-      easeFactor: card.easeFactor,
+      easeFactor: convertEase(card.easeFactor, card, scheduler),
       lapses: card.lapses,
     };
     const next =
@@ -289,6 +306,7 @@ export async function registerRepertoireRoutes(app: FastifyInstance): Promise<vo
     await db
       .update(repertoireCards)
       .set({
+        scheduler,
         repetitions: next.repetitions,
         intervalDays: next.intervalDays,
         easeFactor: next.easeFactor,

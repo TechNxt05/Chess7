@@ -35,4 +35,9 @@ describe("parseLocalChessInput", () => {
     const res = parseLocalChessInput(pgn);
     expect(res?.kind).toBe("pgn");
   });
+
+  it("accepts a FEN that only has the piece placement", () => {
+    const res = parseLocalChessInput("4k3/8/8/8/8/8/4P3/4K3");
+    expect(res).toMatchObject({ kind: "fen", fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1" });
+  });
 });

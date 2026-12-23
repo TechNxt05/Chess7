@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { detectChessOpening, type Chess7MoveRecord } from "@chess7/chess-engine";
+import { detectChessOpening, toStandardCastlingUci, type Chess7MoveRecord } from "@chess7/chess-engine";
 import type { Chess7Bot } from "./bots";
 
 export type AnalysisEngineMode = "STOCKFISH" | "LICHESS";
@@ -26,6 +26,8 @@ export interface PositionEval {
   mate: number | null;
   bestMoveUci: string | null;
   bestMoveSan: string | null;
+  /** The engine's expected continuation, starting with the best move. */
+  pvUci?: string[];
   depth: number;
   winPctWhite: number;
   secondBestCp?: number | null;
@@ -219,7 +221,9 @@ export function classifyMove(
 
 async function fetchLichessCloudEval(fen: string): Promise<PositionEval | null> {
   try {
-    const res = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`);
+    const res = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`, {
+      signal: AbortSignal.timeout(4000),
+    });
     if (!res.ok) return null;
     const data = (await res.json()) as {
       depth?: number;
@@ -229,13 +233,16 @@ async function fetchLichessCloudEval(fen: string): Promise<PositionEval | null> 
     if (!pv) return null;
     const mate = typeof pv.mate === "number" ? pv.mate : null;
     const cp = typeof pv.cp === "number" ? pv.cp : mate !== null ? (mate > 0 ? 1500 : -1500) : 0;
-    const bestMoveUci = pv.moves ? pv.moves.split(" ")[0] ?? null : null;
+    const firstMove = pv.moves?.split(" ")[0];
+    // Lichess writes castling as "king takes rook" (e1h1).
+    const bestMoveUci = firstMove ? toStandardCastlingUci(fen, firstMove) : null;
     return {
       fen,
       cp,
       mate,
       bestMoveUci,
       bestMoveSan: uciToSan(fen, bestMoveUci),
+      pvUci: pv.moves?.split(" "),
       depth: data.depth ?? 40,
       winPctWhite: cpToWinPct(cp, mate),
       source: "LICHESS",
@@ -385,6 +392,14 @@ export async function getPersonalityBotMove(
     const w = new Worker("/stockfish/stockfish-19-lite-single.js");
     let gotUci = false;
     const pvMoves = new Map<number, string>();
+    // Never leave a game hanging on an engine that fails to load or answer.
+    const giveUp = () => {
+      clearTimeout(timer);
+      w.terminate();
+      resolve(null);
+    };
+    const timer = setTimeout(giveUp, 20_000);
+    w.onerror = giveUp;
 
     const onMsg = (e: MessageEvent<string>) => {
       const line = typeof e.data === "string" ? e.data : String(e.data);
@@ -413,6 +428,7 @@ export async function getPersonalityBotMove(
           pvMoves.set(idx, pvMatch[1]);
         }
       } else if (line.startsWith("bestmove ")) {
+        clearTimeout(timer);
         w.removeEventListener("message", onMsg);
         w.terminate();
         const bestUci = line.split(" ")[1];
@@ -507,15 +523,30 @@ export async function getSinglePositionAssist(fen: string, depth = 13): Promise<
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
+/** Stockfish and the Lichess cloud only understand normal chess rules. */
+export function canAnalyzeVariant(variant: string | undefined): boolean {
+  return !variant || variant === "standard" || variant === "chess960";
+}
+
 export function useChessAnalysis(
   moves: Chess7MoveRecord[],
   depth = 12,
   engineMode: AnalysisEngineMode = "STOCKFISH",
   enabled = true,
-  options?: { multiPv2?: boolean; accuracyMode?: AccuracyMode }
+  options?: {
+    multiPv2?: boolean;
+    accuracyMode?: AccuracyMode;
+    initialFen?: string;
+    /** Ply of the starting position; above 0 when it comes from a FEN later in a game. */
+    initialPly?: number;
+  }
 ): GameAnalysisSummary {
   const multiPv2 = Boolean(options?.multiPv2);
   const accuracyMode: AccuracyMode = options?.accuracyMode ?? "STANDARD";
+  const startFen = options?.initialFen || START_FEN;
+  const startPly = options?.initialPly ?? 0;
+  /** The search in progress. The engine handles one at a time, so the next one waits for it. */
+  const searchRef = useRef<Promise<unknown>>(Promise.resolve());
   const cacheRef = useRef<Map<string, PositionEval>>(new Map());
   const workerRef = useRef<Worker | null>(null);
   const readyRef = useRef<Promise<Worker> | null>(null);
@@ -523,10 +554,10 @@ export function useChessAnalysis(
   const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   const fensToAnalyze = useMemo(() => {
-    const list: string[] = [START_FEN];
+    const list: string[] = [startFen];
     for (const m of moves) list.push(m.fenAfter);
     return list;
-  }, [moves]);
+  }, [moves, startFen]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !enabled) return;
@@ -541,9 +572,15 @@ export function useChessAnalysis(
 
     const ensureWorker = (): Promise<Worker> => {
       if (readyRef.current) return readyRef.current;
-      const p = new Promise<Worker>((resolve) => {
+      const p = new Promise<Worker>((resolve, reject) => {
         const w = new Worker("/stockfish/stockfish-19-lite-single.js");
         workerRef.current = w;
+        w.onerror = () => {
+          w.terminate();
+          if (workerRef.current === w) workerRef.current = null;
+          readyRef.current = null;
+          reject(new Error("The analysis engine could not start"));
+        };
         let uciOk = false;
         const onInit = (e: MessageEvent<string>) => {
           const line = typeof e.data === "string" ? e.data : String(e.data);
@@ -565,11 +602,14 @@ export function useChessAnalysis(
     const evalSf = (worker: Worker, fen: string): Promise<PositionEval> => {
       const terminal = getTerminalPositionEval(fen);
       if (terminal) return Promise.resolve(terminal);
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
+        // Stockfish crashes on impossible positions, such as one with nine pawns.
+        worker.addEventListener("error", () => reject(new Error("The analysis engine stopped")), { once: true });
         const turn = fen.split(" ")[1] === "b" ? "b" : "w";
         let latestCp = 0;
         let latestMate: number | null = null;
         let latestDepth = 0;
+        let latestPv: string[] = [];
         let secondBestCp: number | null = null;
         const onMsg = (e: MessageEvent<string>) => {
           const line = typeof e.data === "string" ? e.data : String(e.data);
@@ -596,6 +636,7 @@ export function useChessAnalysis(
             }
             if (dV < latestDepth) return;
             latestDepth = dV;
+            latestPv = line.split(" pv ")[1]?.trim().split(/\s+/) ?? latestPv;
             latestMate = parsedMate;
             latestCp = parsedCp;
           } else if (line.startsWith("bestmove ")) {
@@ -608,6 +649,7 @@ export function useChessAnalysis(
               mate: latestMate,
               bestMoveUci: cleanUci,
               bestMoveSan: uciToSan(fen, cleanUci),
+              pvUci: latestPv[0] === cleanUci ? latestPv : cleanUci ? [cleanUci] : [],
               depth: latestDepth,
               winPctWhite: cpToWinPct(latestCp, latestMate),
               secondBestCp: multiPv2 ? secondBestCp : null,
@@ -630,8 +672,12 @@ export function useChessAnalysis(
         let res: PositionEval | null = engineMode === "LICHESS" ? await fetchLichessCloudEval(fen) : null;
         if (!res && !cancelled) {
           const w = await ensureWorker();
+          // Wait for a cancelled search to finish, or its answer would be taken for this position's.
+          await searchRef.current;
           if (cancelled) break;
-          res = await evalSf(w, fen);
+          const search = evalSf(w, fen);
+          searchRef.current = search.catch(() => undefined);
+          res = await search;
         }
         if (cancelled || !res) break;
         cacheRef.current.set(key, res);
@@ -639,9 +685,12 @@ export function useChessAnalysis(
       }
       if (!cancelled) setIsAnalyzing(false);
     };
-    void run();
+    run().catch(() => {
+      if (!cancelled) setIsAnalyzing(false);
+    });
     return () => {
       cancelled = true;
+      workerRef.current?.postMessage("stop");
     };
   }, [fensToAnalyze, depth, engineMode, enabled, multiPv2]);
 
@@ -650,6 +699,7 @@ export function useChessAnalysis(
       workerRef.current?.terminate();
       workerRef.current = null;
       readyRef.current = null;
+      searchRef.current = Promise.resolve();
     };
   }, []);
 
@@ -657,8 +707,8 @@ export function useChessAnalysis(
     void evalVersion;
     const keyFn = (f: string) => `${engineMode}:${depth}:${multiPv2 ? 2 : 1}:${f}`;
     const evalsByPly: Record<number, PositionEval> = {};
-    const sEv = cacheRef.current.get(keyFn(START_FEN));
-    if (sEv) evalsByPly[0] = sEv;
+    const sEv = cacheRef.current.get(keyFn(startFen));
+    if (sEv) evalsByPly[startPly] = sEv;
 
     const analyzedMoves: Record<number, AnalyzedMove> = {};
     const countsWhite = emptyCounts();
@@ -669,7 +719,7 @@ export function useChessAnalysis(
 
     for (let i = 0; i < moves.length; i++) {
       const m = moves[i];
-      const fenBefore = i === 0 ? START_FEN : moves[i - 1].fenAfter;
+      const fenBefore = i === 0 ? startFen : moves[i - 1].fenAfter;
       const evB = cacheRef.current.get(keyFn(fenBefore));
       const evA = cacheRef.current.get(keyFn(m.fenAfter));
       if (evA) evalsByPly[m.ply] = evA;
@@ -707,5 +757,5 @@ export function useChessAnalysis(
       isAnalyzing,
       progress: fensToAnalyze.length === 0 ? 100 : Math.round((doneCount / fensToAnalyze.length) * 100),
     };
-  }, [moves, fensToAnalyze, isAnalyzing, evalVersion, engineMode, depth, multiPv2, accuracyMode]);
+  }, [moves, fensToAnalyze, isAnalyzing, evalVersion, engineMode, depth, multiPv2, accuracyMode, startFen, startPly]);
 }

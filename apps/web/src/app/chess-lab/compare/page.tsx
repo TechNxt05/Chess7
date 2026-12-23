@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { apiFetch } from "@/lib/api";
+import { isAvailable, useLabAvailability } from "@/lib/labBattle";
 import { runBrowserStockfishLab } from "@/lib/labClientAnalysis";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -59,9 +60,8 @@ export default function ChessLabComparePage() {
   const [selectedModels, setSelectedModels] = useState<LabModelId[]>([
     "stockfish-wasm",
     "lichess-cloud",
-    "laya",
-    "jev",
   ]);
+  const health = useLabAvailability();
   const [movetimeMs, setMovetimeMs] = useState(700);
   const [guessMode, setGuessMode] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
@@ -183,6 +183,13 @@ export default function ChessLabComparePage() {
       if (wasmRes) combined.push(wasmRes);
       combined.push(...serverRes.results);
       setResults(combined);
+      if (summarizeComparison(chess.fen(), combined).hasDisagreement) {
+        // For the Disagreement Explorer. The comparison itself does not depend on it.
+        void apiFetch("/api/lab/disagreements", {
+          method: "POST",
+          body: JSON.stringify({ fen: chess.fen(), results: combined }),
+        }).catch(() => undefined);
+      }
     } finally {
       setAnalyzing(false);
     }
@@ -381,18 +388,22 @@ export default function ChessLabComparePage() {
           <div className="mt-3 flex flex-wrap gap-2">
             {MODEL_OPTIONS.map((m) => {
               const checked = selectedModels.includes(m.id);
+              const available = isAvailable(m.id, health);
               return (
                 <button
                   key={m.id}
                   type="button"
+                  disabled={!available}
+                  title={health?.[m.id]?.reason}
                   onClick={() => toggleModel(m.id)}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     checked
                       ? "border-cyan-400/50 bg-cyan-400/15 text-white"
                       : "border-white/10 bg-white/5 text-slate-400 hover:bg-white/10"
                   }`}
                 >
                   <span className={m.colorClass}>●</span> {m.label}
+                  {!available && " (not set up)"}
                 </button>
               );
             })}
@@ -411,7 +422,7 @@ export default function ChessLabComparePage() {
             <div className="rounded-xl border border-white/10 bg-white/5 p-3">
               <div className="text-[11px] font-bold uppercase text-slate-400">Majority Choice</div>
               <div className="mt-1 text-lg font-black text-white">
-                {summary.consensusMoveUci ?? "—"}
+                {results.find((r) => r.selectedMoveUci === summary.consensusMoveUci)?.selectedMoveSan ?? "—"}
               </div>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/5 p-3">

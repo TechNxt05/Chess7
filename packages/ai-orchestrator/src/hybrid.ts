@@ -12,6 +12,12 @@ export interface HybridDecisionOutput {
   totalCostUsd: number;
 }
 
+/** Centipawns, with forced mates counted as far better than any material advantage. */
+function score(e: { cp?: number | null; mate?: number | null }): number | null {
+  if (e.mate != null) return e.mate > 0 ? 100_000 - e.mate : -100_000 - e.mate;
+  return e.cp ?? null;
+}
+
 export function evaluateHybridDecision(
   policy: LabHybridPolicy,
   primary: LabModelAnalysisResult | null,
@@ -78,13 +84,14 @@ export function evaluateHybridDecision(
   }
 
   // Check if verifier scored primary's move in its Multi-PV candidates
-  const bestCp = verifier.cp;
+  const bestCp = score(verifier);
   const primaryInVerifier = verifier.candidates.find(
     (c) => c.uci === primary.selectedMoveUci
   );
 
-  if (bestCp !== null && primaryInVerifier?.cp != null) {
-    const delta = Math.abs(bestCp - primaryInVerifier.cp);
+  const primaryCp = primaryInVerifier ? score(primaryInVerifier) : null;
+  if (bestCp !== null && primaryCp !== null) {
+    const delta = Math.abs(bestCp - primaryCp);
     if (delta > thresholdCp) {
       return {
         policyId: policy.id,

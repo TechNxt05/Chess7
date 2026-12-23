@@ -1,11 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { useRouter } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { HandBrainSeatKey } from "@chess7/chess-engine";
 import { useMobileAuth } from "../src/context/AuthContext";
-import { apiFetch } from "../src/lib/api";
-import { getMobileSocket } from "../src/lib/socket";
+import { useTeamLobby } from "../src/lib/useTeamPlay";
 
 const TIME_CONTROLS = [
   { label: "3+0", base: 180, inc: 0 },
@@ -16,113 +13,26 @@ const TIME_CONTROLS = [
 ];
 
 export default function MobileHandBrainLobbyScreen() {
-  const router = useRouter();
   const { user, ratings } = useMobileAuth();
-  const [guestName, setGuestName] = useState("Player 7");
+  const [guestName, setGuestName] = useState("");
   const [tcIdx, setTcIdx] = useState(3);
   const [preferredSeat, setPreferredSeat] = useState<HandBrainSeatKey>("wBrain");
   const [preferredRole, setPreferredRole] = useState<"BRAIN" | "HAND" | "ANY">("ANY");
   const [lowTimeAutoHand, setLowTimeAutoHand] = useState(true);
   const [joinCode, setJoinCode] = useState("");
-  const [queuing, setQueuing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const lobby = useTeamLobby("hb", "hand-brain");
+  const { queuing, error, ready, playerName } = lobby;
 
   const playerRating = ratings.find((r) => r.category === "BLITZ")?.rating ?? ratings[0]?.rating ?? 1200;
 
   useEffect(() => {
-    void AsyncStorage.getItem("chess7_guest_name").then((n) => {
-      if (n) setGuestName(n);
-    });
-    let active = true;
-    void (async () => {
-      const sock = await getMobileSocket();
-      const onMatched = (payload: { roomId: string }) => {
-        if (!active) return;
-        setQueuing(false);
-        router.push({ pathname: "/hand-brain/[id]", params: { id: payload.roomId } });
-      };
-      sock.on("hb:matched", onMatched);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [router]);
+    if (ready) setGuestName(playerName);
+  }, [ready, playerName]);
 
-  const getPlayerId = async () => {
-    if (user?.id) return user.id;
-    let gid = await AsyncStorage.getItem("chess7_guest_id");
-    if (!gid) {
-      gid = `guest_${Math.random().toString(36).slice(2, 10)}`;
-      await AsyncStorage.setItem("chess7_guest_id", gid);
-    }
-    await AsyncStorage.setItem("chess7_guest_name", guestName.trim() || "Player 7");
-    return gid;
-  };
-
-  const handleCreateFriendlyRoom = async () => {
-    setError(null);
-    const tc = TIME_CONTROLS[tcIdx];
-    try {
-      const pid = await getPlayerId();
-      const res = await apiFetch<{ room: { id: string } }>("/api/hand-brain/rooms", {
-        method: "POST",
-        body: JSON.stringify({
-          baseSeconds: tc.base,
-          incrementSeconds: tc.inc,
-          lowTimeAutoHand,
-          playerId: pid,
-          playerName: user?.username || guestName.trim() || "Player 7",
-          rating: playerRating,
-          preferredSeat,
-        }),
-      });
-      router.push({ pathname: "/hand-brain/[id]", params: { id: res.room.id } });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create room");
-    }
-  };
-
-  const handleJoinCode = async () => {
-    if (!joinCode.trim()) return;
-    setError(null);
-    try {
-      const res = await apiFetch<{ roomId: string }>("/api/hand-brain/join-code", {
-        method: "POST",
-        body: JSON.stringify({ code: joinCode.trim().toUpperCase() }),
-      });
-      router.push({ pathname: "/hand-brain/[id]", params: { id: res.roomId } });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Room code not found");
-    }
-  };
-
-  const handleQueue = async () => {
-    setError(null);
-    setQueuing(true);
-    const tc = TIME_CONTROLS[tcIdx];
-    try {
-      const sock = await getMobileSocket();
-      const pid = await getPlayerId();
-      const res = await apiFetch<{ matched: boolean; roomId?: string }>("/api/hand-brain/queue", {
-        method: "POST",
-        body: JSON.stringify({
-          playerId: pid,
-          playerName: user?.username || guestName.trim() || "Player 7",
-          rating: playerRating,
-          preferredRole,
-          baseSeconds: tc.base,
-          incrementSeconds: tc.inc,
-          socketId: sock.id,
-        }),
-      });
-      if (res.matched && res.roomId) {
-        setQueuing(false);
-        router.push({ pathname: "/hand-brain/[id]", params: { id: res.roomId } });
-      }
-    } catch (err) {
-      setQueuing(false);
-      setError(err instanceof Error ? err.message : "Could not join queue");
-    }
+  const settings = {
+    baseSeconds: TIME_CONTROLS[tcIdx]!.base,
+    incrementSeconds: TIME_CONTROLS[tcIdx]!.inc,
+    rating: playerRating,
   };
 
   return (
@@ -186,7 +96,8 @@ export default function MobileHandBrainLobbyScreen() {
           <Switch value={lowTimeAutoHand} onValueChange={setLowTimeAutoHand} thumbColor="#fbbf24" />
         </View>
 
-        <TouchableOpacity style={styles.btnPrim} onPress={() => void handleCreateFriendlyRoom()}>
+        <TouchableOpacity style={styles.btnPrim} disabled={lobby.busy || !ready}
+          onPress={() => void lobby.createRoom(guestName, { ...settings, lowTimeAutoHand, preferredSeat })}>
           <Text style={styles.btnPrimText}>Create Friendly Room</Text>
         </TouchableOpacity>
 
@@ -198,7 +109,8 @@ export default function MobileHandBrainLobbyScreen() {
             placeholderTextColor="#64748b"
             style={[styles.input, { flex: 1 }]}
           />
-          <TouchableOpacity style={styles.btnSec} onPress={() => void handleJoinCode()}>
+          <TouchableOpacity style={styles.btnSec} disabled={lobby.busy || !ready || !joinCode.trim()}
+            onPress={() => void lobby.joinCode(guestName, joinCode)}>
             <Text style={styles.btnSecText}>Join</Text>
           </TouchableOpacity>
         </View>
@@ -220,11 +132,11 @@ export default function MobileHandBrainLobbyScreen() {
         </View>
         <TouchableOpacity
           style={[styles.btnCyan, queuing && { opacity: 0.6 }]}
-          disabled={queuing}
-          onPress={() => void handleQueue()}
+          disabled={!ready}
+          onPress={() => (queuing ? lobby.leaveQueue() : lobby.joinQueue(guestName, { ...settings, preferredRole}))}
         >
           <Text style={styles.btnPrimText}>
-            {queuing ? "Waiting for 4 Balanced Players..." : "Find 2v2 Match"}
+            {queuing ? "Waiting for 4 players... (tap to cancel)" : "Find 2v2 Match"}
           </Text>
         </TouchableOpacity>
       </View>

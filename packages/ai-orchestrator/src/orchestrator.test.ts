@@ -71,4 +71,37 @@ describe("AI Orchestrator & Grounded Coach", () => {
     expect(res.ok).toBe(false);
     expect(res.error).toContain("GEMINI_API_KEY");
   });
+
+  it("compares forced mates with ordinary scores", () => {
+    const base = {
+      modelName: "x",
+      category: "SEARCH_ENGINE" as const,
+      status: "OK" as const,
+      winPctWhite: null,
+      depth: 10,
+      nodes: null,
+      nps: null,
+      latencyMs: 1,
+      costUsd: 0,
+    };
+    const decide = (primaryLine: { cp: number | null; mate: number | null }) =>
+      evaluateHybridDecision(
+        { id: "p", name: "p", description: "", primaryModel: "laya", verifierModel: "stockfish-wasm", blunderThresholdCp: 80 },
+        { ...base, modelId: "laya", selectedMoveUci: "g1f3", selectedMoveSan: "Nf3", candidates: [], cp: null, mate: null },
+        {
+          ...base,
+          modelId: "stockfish-wasm",
+          selectedMoveUci: "e2e4",
+          selectedMoveSan: "e4",
+          cp: null,
+          mate: 2,
+          candidates: [
+            { uci: "e2e4", san: "e4", cp: null, mate: 2 },
+            { uci: "g1f3", san: "Nf3", ...primaryLine },
+          ],
+        }
+      );
+    expect(decide({ cp: null, mate: 3 }).selectedMoveUci).toBe("g1f3");
+    expect(decide({ cp: 300, mate: null }).vetoedMoveUci).toBe("g1f3");
+  });
 });

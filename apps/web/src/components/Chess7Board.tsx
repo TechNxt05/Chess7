@@ -32,6 +32,16 @@ interface Chess7BoardProps {
   blindfoldMode?: "OFF" | "FULL" | "OPPONENT_ONLY";
   fogVisibleSquares?: Set<string> | null;
   showHeatmap?: boolean;
+  /** Change this to redraw the real position after a refused move (when `fen` stays the same). */
+  resetKey?: number;
+  /**
+   * Leave a played move on the board until `fen` or `resetKey` changes. For pages where a server
+   * decides. Otherwise the board returns to `fen` right after `onMove`, which undoes wrong moves.
+   */
+  awaitsConfirmation?: boolean;
+  /** Highlights these squares; tapping one calls `onDropSquare` (Crazyhouse and Bughouse drops). */
+  dropSquares?: string[] | null;
+  onDropSquare?: (square: string) => void;
 }
 
 export function Chess7Board({
@@ -50,13 +60,21 @@ export function Chess7Board({
   blindfoldMode = "OFF",
   fogVisibleSquares = null,
   showHeatmap = false,
+  resetKey = 0,
+  awaitsConfirmation = false,
+  dropSquares = null,
+  onDropSquare,
 }: Chess7BoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
   const { theme, pieceFilter, pieceStyleId } = useChess7Theme();
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
+  const [movesPlayed, setMovesPlayed] = useState(0);
   const onMoveRef = useRef(onMove);
-  onMoveRef.current = onMove;
+  onMoveRef.current = (from, to, promotion) => {
+    onMove?.(from, to, promotion);
+    if (!awaitsConfirmation) setMovesPlayed((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -92,12 +110,30 @@ export function Chess7Board({
     });
     ro.observe(containerRef.current);
 
+    // Chessground remembers where the board is on screen and only looks again after a scroll or
+    // resize. Anything appearing above the board moves it too, so look again before every touch.
+    const el = containerRef.current;
+    const forgetBounds = () => cg.state.dom.bounds.clear();
+    el.addEventListener("mousedown", forgetBounds, true);
+    el.addEventListener("touchstart", forgetBounds, { capture: true, passive: true });
+
     return () => {
+      el.removeEventListener("mousedown", forgetBounds, true);
+      el.removeEventListener("touchstart", forgetBounds, true);
       ro.disconnect();
       cg.destroy();
       apiRef.current = null;
     };
   }, []);
+
+  // Parents re-render many times a second while a clock runs. Compare contents, not identity:
+  // resetting the board on every tick would wipe drawn arrows and disturb a piece being dragged.
+  const lastMoveKey = lastMove ? lastMove.join("") : "";
+  const arrowsKey = JSON.stringify(arrows);
+  const destsKey = dests ? Array.from(dests, ([from, to]) => from + to.join("")).join() : "free";
+
+  // A promotion choice belongs to one position only.
+  useEffect(() => setPendingPromo(null), [fen, resetKey]);
 
   useEffect(() => {
     const cg = apiRef.current;
@@ -127,7 +163,8 @@ export function Chess7Board({
     if (premovable && movableColor !== "none" && turnColor === movableColor) {
       cg.playPremove();
     }
-  }, [fen, orientation, turnColor, movableColor, dests, lastMove, checkColor, arrows, premovable, showCoordinates]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, orientation, turnColor, movableColor, destsKey, lastMoveKey, checkColor, arrowsKey, premovable, showCoordinates, resetKey, movesPlayed]);
 
   const svgUrl = `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges">${Array.from(
@@ -296,6 +333,31 @@ export function Chess7Board({
             )}
           </div>
         )}
+        {dropSquares && (
+          <div className="absolute inset-0 z-20 grid grid-cols-8 grid-rows-8">
+            {Array.from({ length: 64 }, (_, i) => {
+              const col = i % 8;
+              const row = Math.floor(i / 8);
+              const file = String.fromCharCode(97 + (orientation === "white" ? col : 7 - col));
+              const sq = `${file}${orientation === "white" ? 8 - row : row + 1}`;
+              const canDrop = dropSquares.includes(sq);
+              return (
+                <button
+                  key={sq}
+                  type="button"
+                  disabled={!canDrop}
+                  aria-label={canDrop ? `Drop on ${sq}` : undefined}
+                  onClick={() => onDropSquare?.(sq)}
+                  className="flex items-center justify-center"
+                >
+                  {canDrop && (
+                    <span className="h-1/3 w-1/3 rounded-full border-2 border-emerald-200 bg-emerald-400/80 shadow" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {squareBadge && (() => {
           const sq = squareBadge.square;
           const fileIdx = sq.charCodeAt(0) - 97;
@@ -343,6 +405,22 @@ export function Chess7Board({
               {p}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => {
+              setPendingPromo(null);
+              // Put the pawn back where it came from.
+              apiRef.current?.set({
+                fen,
+                turnColor,
+                lastMove: lastMove ? [lastMove[0] as Key, lastMove[1] as Key] : undefined,
+                movable: { dests: dests as Map<Key, Key[]> | undefined },
+              });
+            }}
+            className="rounded-lg px-2 py-1 text-xs font-bold text-slate-300 hover:bg-white/10"
+          >
+            Cancel
+          </button>
         </div>
       )}
     </div>

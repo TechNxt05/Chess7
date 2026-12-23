@@ -79,11 +79,13 @@ export async function registerPersonalPuzzleRoutes(app: FastifyInstance): Promis
       ? (body as { puzzles: IncomingPersonalPuzzle[] }).puzzles
       : [body as IncomingPersonalPuzzle];
 
+    if (list.length > 100) return reply.code(400).send({ error: "Save at most 100 puzzles at a time" });
+
     const inserted: unknown[] = [];
     let skipped = 0;
 
     for (const p of list) {
-      if (!p.fen || !Array.isArray(p.solutionUci) || p.solutionUci.length === 0) {
+      if (!p || typeof p.fen !== "string" || !p.fen || !Array.isArray(p.solutionUci) || p.solutionUci.length === 0) {
         skipped++;
         continue;
       }

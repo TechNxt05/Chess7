@@ -1,314 +1,396 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { getLegalDestsMap, getVariantLiveCoachTip, type Chess7GameState } from "@chess7/chess-engine";
+import {
+  applyVariantMove,
+  getDropDests,
+  getLegalDestsMap,
+  getPockets,
+  getVariantLiveCoachTip,
+  VARIANT_META,
+  type Chess7DropRole,
+  type Chess7GameState,
+} from "@chess7/chess-engine";
 import { MobileBoard, type MobilePremove } from "../../src/components/MobileBoard";
+import { MobilePocket } from "../../src/components/MobilePocket";
 import { MobileShareModal } from "../../src/components/MobileShareModal";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
-import { useMobileAuth } from "../../src/context/AuthContext";
-import { apiFetch, buildGameInviteUrl } from "../../src/lib/api";
+import { ApiError, apiFetch, buildGameInviteUrl } from "../../src/lib/api";
+import { useMobileIdentity } from "../../src/lib/guest";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
 import { getMobileSocket } from "../../src/lib/socket";
+import { formatClock, useCountdown } from "../../src/lib/useClock";
 
-function formatClock(ms: number): string {
-  const safe = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
+type Color = "w" | "b";
+interface MoveInput {
+  from: string;
+  to: string;
+  promotion?: "q" | "r" | "b" | "n";
+  drop?: Chess7DropRole;
+}
+interface PlayerNetwork {
+  connected: boolean;
+  disconnectedAt: number | null;
+  graceMsLeft?: number | null;
+}
+interface RatingChange {
+  w: { before: number; after: number };
+  b: { before: number; after: number };
+}
+/** Everything the server sends with each position. A new object arrives on every update. */
+interface ServerSync {
+  state: Chess7GameState;
+  firstMoveMsLeft?: number | null;
+  paused?: boolean;
+  tournamentId?: string | null;
+  drawOfferFrom?: Color | null;
+  takebackFrom?: Color | null;
+  rematchFrom?: Color | null;
+  ratingChange?: RatingChange | null;
 }
 
+const CONNECTED: PlayerNetwork = { connected: true, disconnectedAt: null };
+
+/** A rematch opens a new game on this same screen: the key starts it from a clean slate. */
 export default function MobileGameRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <GameRoom key={id} id={id} />;
+}
+
+function GameRoom({ id }: { id: string }) {
   const router = useRouter();
-  const { user } = useMobileAuth();
-  const [state, setState] = useState<Chess7GameState | null>(null);
-  const [role, setRole] = useState<"w" | "b" | "spectator">("spectator");
-  const [whiteMs, setWhiteMs] = useState(300000);
-  const [blackMs, setBlackMs] = useState(300000);
-  const [drawOfferedBy, setDrawOfferedBy] = useState<"w" | "b" | null>(null);
+  const me = useMobileIdentity();
+  const [sync, setSync] = useState<ServerSync | null>(null);
+  const state = sync?.state ?? null;
+  const [role, setRole] = useState<Color | "spectator">("spectator");
+  const [network, setNetwork] = useState<{ w: PlayerNetwork; b: PlayerNetwork }>({ w: CONNECTED, b: CONNECTED });
+  const [online, setOnline] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [drawFrom, setDrawFrom] = useState<Color | null>(null);
+  const [takebackFrom, setTakebackFrom] = useState<Color | null>(null);
+  const [rematchFrom, setRematchFrom] = useState<Color | null>(null);
+  const [ratingChange, setRatingChange] = useState<RatingChange | null>(null);
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [dropRole, setDropRole] = useState<Chess7DropRole | null>(null);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [premove, setPremove] = useState<MobilePremove | null>(null);
   const premoveRef = useRef<MobilePremove | null>(null);
-  const roleRef = useRef<"w" | "b" | "spectator">("spectator");
-  roleRef.current = role;
-  const [error, setError] = useState<string | null>(null);
-  const [showShareModal, setShowShareModal] = useState(false);
+  const roleRef = useRef<Color | "spectator">("spectator");
+  /** Moves already shown, so refreshes and reconnects stay silent. */
+  const shownPlyRef = useRef<number | null>(null);
+  /** Our last move until the server confirms it; sent again if the connection dropped meanwhile. */
+  const pendingRef = useRef<{ ply: number; move: MoveInput } | null>(null);
 
-  const updatePremove = (next: MobilePremove | null) => {
+  const updatePremove = useCallback((next: MobilePremove | null) => {
     premoveRef.current = next;
     setPremove(next);
-  };
+  }, []);
+
+  const accept = useCallback((next: ServerSync) => {
+    const ply = next.state.moves.length;
+    if (shownPlyRef.current !== null && ply > shownPlyRef.current) {
+      const last = next.state.moves[ply - 1];
+      triggerMobileFeedback(
+        next.state.status === "COMPLETED"
+          ? "gameOver"
+          : last?.isCheck
+            ? "check"
+            : last?.san.includes("x")
+              ? "capture"
+              : "move"
+      );
+    }
+    shownPlyRef.current = ply;
+    setDropRole(null);
+    setSync(next);
+  }, []);
+
+  /** Shows the move at once and lets the server confirm it, so play never waits on the network. */
+  const play = useCallback(
+    (base: ServerSync, move: MoveInput): boolean => {
+      const next = applyVariantMove({ ...base.state, incrementSeconds: 0 }, move);
+      if (!next) return false;
+      const ply = base.state.moves.length;
+      pendingRef.current = { ply, move };
+      // Never declare the result locally: only the server decides when a game has ended.
+      accept({
+        ...base,
+        firstMoveMsLeft: null,
+        state: { ...next, status: "LIVE", incrementSeconds: base.state.incrementSeconds },
+      });
+      const socket = getMobileSocket();
+      if (socket.connected) socket.emit("game:move", { gameId: id, ply, ...move });
+      return true;
+    },
+    [accept, id]
+  );
 
   useEffect(() => {
     if (!id) return;
     let active = true;
-
-    apiFetch<{ game: { stateJson?: Chess7GameState } & Chess7GameState }>(`/api/games/${encodeURIComponent(id)}`)
+    apiFetch<{ state: Chess7GameState; inviteCode?: string | null; ratingChange?: RatingChange | null }>(
+      `/api/games/${encodeURIComponent(id)}`
+    )
       .then((res) => {
         if (!active) return;
-        const g = (res.game.stateJson ?? res.game) as Chess7GameState;
-        setState(g);
-        setWhiteMs(g.whiteTimeMs ?? 300000);
-        setBlackMs(g.blackTimeMs ?? 300000);
+        // The live connection may have answered first; its state is newer.
+        setSync((prev) => prev ?? { state: res.state });
+        shownPlyRef.current ??= res.state.moves.length;
+        setInviteCode(res.inviteCode ?? null);
+        setRatingChange((prev) => prev ?? res.ratingChange ?? null);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Could not load game");
+        if (active && err instanceof ApiError && err.status === 404) setNotFound(true);
       });
-
-    void (async () => {
-      const sock = await getMobileSocket();
-      if (!active) return;
-
-      const onRole = (payload: { role: "w" | "b" | "spectator" }) => {
-        if (active) {
-          roleRef.current = payload.role;
-          setRole(payload.role);
-        }
-      };
-      const onState = (payload: { state: Chess7GameState }) => {
-        if (!active) return;
-        const next = payload.state;
-        setState(next);
-        setWhiteMs(next.whiteTimeMs);
-        setBlackMs(next.blackTimeMs);
-        setDrawOfferedBy(null);
-
-        const lastMv = next.moves[next.moves.length - 1];
-        if (next.status === "COMPLETED") {
-          triggerMobileFeedback("gameOver");
-          updatePremove(null);
-        } else if (lastMv?.isCheck) {
-          triggerMobileFeedback("check");
-        } else if (lastMv) {
-          triggerMobileFeedback("move");
-        }
-
-        // Execute queued premove only if it is legal against the actual synchronized board state
-        const queued = premoveRef.current;
-        const myRole = roleRef.current;
-        if (queued && next.status === "LIVE" && myRole !== "spectator" && next.turn === myRole) {
-          updatePremove(null);
-          const legalMap = getLegalDestsMap(next.variant, next.fen);
-          const targets = legalMap.get(queued.from) ?? [];
-          if (targets.includes(queued.to)) {
-            sock.emit("game:move", {
-              gameId: id,
-              from: queued.from,
-              to: queued.to,
-              promotion: queued.promotion,
-            });
-          } else {
-            triggerMobileFeedback("wrong");
-          }
-        }
-      };
-      const onDrawOffer = (payload: { from: "w" | "b" }) => {
-        if (active) setDrawOfferedBy(payload.from);
-      };
-
-      sock.on("game:role", onRole);
-      sock.on("game:state", onState);
-      sock.on("game:draw_offer", onDrawOffer);
-
-      sock.emit("game:join", {
-        gameId: id,
-        playerName: user?.username || "MobilePlayer",
-        userId: user?.id,
-      });
-
-      return () => {
-        sock.off("game:role", onRole);
-        sock.off("game:state", onState);
-        sock.off("game:draw_offer", onDrawOffer);
-      };
-    })();
-
     return () => {
       active = false;
     };
-  }, [id, user?.id, user?.username]);
+  }, [id]);
 
-  // Live local clock countdown synced with server moves; stops automatically when COMPLETED
+  const { ready, playerName, guestId } = me;
   useEffect(() => {
-    if (!state || state.status !== "LIVE" || state.moves.length === 0) return;
-    const turnStartedAt = Date.now();
-    const baseWhite = state.whiteTimeMs;
-    const baseBlack = state.blackTimeMs;
-    let flagged = false;
+    if (!id || !ready) return;
+    const socket = getMobileSocket();
+    let rejoining = true;
 
-    const timer = setInterval(() => {
-      const elapsed = Date.now() - turnStartedAt;
-      if (state.turn === "w") {
-        const rem = Math.max(0, baseWhite - elapsed);
-        setWhiteMs(rem);
-        if (rem <= 0 && !flagged) {
-          flagged = true;
-          void getMobileSocket().then((sock) =>
-            sock.emit("game:flag", { gameId: id, loserColor: "w" })
-          );
-        }
-      } else {
-        const rem = Math.max(0, baseBlack - elapsed);
-        setBlackMs(rem);
-        if (rem <= 0 && !flagged) {
-          flagged = true;
-          void getMobileSocket().then((sock) =>
-            sock.emit("game:flag", { gameId: id, loserColor: "b" })
-          );
+    const join = () => {
+      rejoining = true;
+      setOnline(true);
+      socket.emit("game:join", { gameId: id, playerName, guestId });
+    };
+    const onDisconnect = () => setOnline(false);
+    const onRole = (p: { role: Color | "spectator" }) => {
+      roleRef.current = p.role;
+      setRole(p.role);
+    };
+    const onState = (p: ServerSync) => {
+      if (p.state.id !== id) return;
+      setNotFound(false);
+      setDrawFrom(p.drawOfferFrom ?? null);
+      setTakebackFrom(p.takebackFrom ?? null);
+      setRematchFrom(p.rematchFrom ?? null);
+      if (p.ratingChange) setRatingChange(p.ratingChange);
+
+      const pending = pendingRef.current;
+      if (pending && p.state.status === "LIVE" && p.state.moves.length === pending.ply) {
+        // Our move is still on its way: keep it on the board. After a reconnect, send it again.
+        if (rejoining) socket.emit("game:move", { gameId: id, ply: pending.ply, ...pending.move });
+        rejoining = false;
+        const replay = applyVariantMove(p.state, pending.move);
+        if (replay) {
+          accept({ ...p, state: replay });
+          return;
         }
       }
-    }, 250);
-    return () => clearInterval(timer);
-  }, [state, id]);
+      rejoining = false;
+      pendingRef.current = null;
+      accept(p);
 
-  const dests = useMemo(() => {
-    if (!state || state.status !== "LIVE") return new Map<string, string[]>();
-    return getLegalDestsMap(state.variant, state.fen);
-  }, [state]);
+      const queued = premoveRef.current;
+      if (!queued) return;
+      if (p.state.status !== "LIVE") {
+        updatePremove(null);
+      } else if (p.state.turn === roleRef.current) {
+        updatePremove(null);
+        const legal = getLegalDestsMap(p.state.variant, p.state.fen).get(queued.from) ?? [];
+        if (!legal.includes(queued.to) || !play(p, queued)) triggerMobileFeedback("wrong");
+      }
+    };
+    const onRejected = (p: { gameId?: string; error: string }) => {
+      if (p.gameId !== id) return;
+      pendingRef.current = null;
+      setNotice(p.error);
+    };
+    const onError = (p: { gameId?: string }) => {
+      if (p.gameId === id) setNotFound(true);
+    };
+    const onNetwork = (snap: { w: PlayerNetwork; b: PlayerNetwork }) => setNetwork(snap);
+    const onDrawOffered = (p: { from: Color }) => setDrawFrom(p.from);
+    const onDrawDeclined = (p: { by: Color }) => {
+      setDrawFrom(null);
+      setNotice(`${p.by === "w" ? "White" : "Black"} declined the draw offer`);
+    };
+    const onTakebackRequested = (p: { from: Color }) => setTakebackFrom(p.from);
+    const onTakebackResolved = () => setTakebackFrom(null);
+    const onRematchOffered = (p: { from: Color }) => setRematchFrom(p.from);
+    const onRematchReady = (p: { gameId: string }) =>
+      router.replace({ pathname: "/game/[id]", params: { id: p.gameId } });
+    const onRatings = (change: RatingChange) => setRatingChange(change);
+    let latencyMs = 60;
+    const onPong = (p: { clientTs: number }) => {
+      latencyMs = Math.max(1, Date.now() - p.clientTs);
+    };
 
-  const handleMove = async (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
-    if (!id || !state || state.status !== "LIVE") return;
-    if (role !== "spectator" && role !== state.turn) return;
-    const sock = await getMobileSocket();
-    sock.emit("game:move", { gameId: id, from, to, promotion });
-  };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const handlers: Array<[string, (payload: any) => void]> = [
+      ["connect", join],
+      ["disconnect", onDisconnect],
+      ["game:role", onRole],
+      ["game:state", onState],
+      ["game:rejected", onRejected],
+      ["game:error", onError],
+      ["game:network", onNetwork],
+      ["game:draw_offered", onDrawOffered],
+      ["game:draw_declined", onDrawDeclined],
+      ["game:takeback_requested", onTakebackRequested],
+      ["game:takeback_resolved", onTakebackResolved],
+      ["game:rematch_offered", onRematchOffered],
+      ["game:rematch_ready", onRematchReady],
+      ["game:ratings", onRatings],
+      ["game:pong", onPong],
+    ];
+    for (const [event, handler] of handlers) socket.on(event, handler);
+    if (socket.connected) join();
+    const pingTimer = setInterval(() => {
+      if (socket.connected) socket.emit("game:ping", { gameId: id, clientTs: Date.now(), latencyMs });
+    }, 3000);
 
-  const handleResign = async () => {
-    if (!id || role === "spectator") return;
-    const sock = await getMobileSocket();
-    sock.emit("game:resign", { gameId: id, color: role });
-  };
+    return () => {
+      clearInterval(pingTimer);
+      // Coming back within the grace period keeps the seat.
+      socket.emit("game:leave", { gameId: id });
+      for (const [event, handler] of handlers) socket.off(event, handler);
+    };
+  }, [id, ready, playerName, guestId, accept, play, router, updatePremove]);
 
-  const handleDraw = async () => {
-    if (!id || role === "spectator") return;
-    const sock = await getMobileSocket();
-    if (drawOfferedBy && drawOfferedBy !== role) {
-      sock.emit("game:draw_accept", { gameId: id });
-    } else {
-      sock.emit("game:draw_offer", { gameId: id, color: role });
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!confirmResign) return;
+    const t = setTimeout(() => setConfirmResign(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmResign]);
+
+  // The first move is free, and clocks stop while a restarted server waits for the players.
+  const clockRuns = Boolean(state?.status === "LIVE" && state.moves.length > 0 && !sync?.paused && online);
+  const whiteMs = useCountdown(sync, state?.whiteTimeMs ?? 0, clockRuns && state?.turn === "w");
+  const blackMs = useCountdown(sync, state?.blackTimeMs ?? 0, clockRuns && state?.turn === "b");
+  const firstMoveMs = useCountdown(
+    sync,
+    sync?.firstMoveMsLeft ?? 0,
+    Boolean(sync?.firstMoveMsLeft && state?.status === "LIVE")
+  );
+  const opponent = role === "b" ? network.w : network.b;
+  const opponentAway = Boolean(
+    state?.status === "LIVE" && role !== "spectator" && !opponent.connected && opponent.disconnectedAt
+  );
+  const graceMs = useCountdown(opponent, opponent.graceMsLeft ?? 60_000, opponentAway);
+
+  const variant = state?.variant ?? "standard";
+  const fen = state?.fen ?? "";
+  const live = state?.status === "LIVE";
+  const dests = useMemo(
+    () => (live ? getLegalDestsMap(variant, fen) : new Map<string, string[]>()),
+    [live, variant, fen]
+  );
+  const pockets = useMemo(() => getPockets(variant, fen), [variant, fen]);
+  const dropSquares = useMemo(
+    () => (dropRole ? getDropDests(variant, fen, dropRole) : null),
+    [variant, fen, dropRole]
+  );
+
+  if (notFound && !state) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.playerName}>Game not found</Text>
+        <Text style={styles.sub}>This link may be wrong, or the game has been removed.</Text>
+      </View>
+    );
+  }
+  if (!sync || !state) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.sub}>Connecting to the game...</Text>
+      </View>
+    );
+  }
+
+  const seated = role !== "spectator";
+  const myTurn = live && role === state.turn;
+  const isOver = state.status === "COMPLETED" || state.status === "ABORTED";
+  const bottom: Color = role === "b" ? "b" : "w";
+  const top: Color = bottom === "w" ? "b" : "w";
+  const lastRec = state.moves[state.moves.length - 1];
+  const theirDraw = seated && drawFrom !== null && drawFrom !== role;
+  const theirTakeback = seated && takebackFrom !== null && takebackFrom !== role;
+  const theirRematch = seated && rematchFrom !== null && rematchFrom !== role;
+  const canAbort = !sync.tournamentId && state.moves.length < 2;
+  const emit = (event: string) => getMobileSocket().emit(event, { gameId: id });
+
+  const sendMove = (move: MoveInput) => {
+    if (!myTurn || pendingRef.current) return;
+    if (!play({ ...sync, state: { ...state, whiteTimeMs: whiteMs, blackTimeMs: blackMs } }, move)) {
+      triggerMobileFeedback("wrong");
     }
   };
 
-  if (error) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.error}>{error}</Text>
-      </View>
+  const playerBar = (c: Color) => (
+    <View style={styles.playerBar}>
+      <Text style={styles.playerName} numberOfLines={1}>
+        {(c === "w" ? state.whiteName : state.blackName) || "Waiting..."}
+        {ratingChange && isOver
+          ? `  ${ratingChange[c].after} (${ratingChange[c].after >= ratingChange[c].before ? "+" : ""}${Math.round(ratingChange[c].after - ratingChange[c].before)})`
+          : ""}
+      </Text>
+      <Text style={styles.clock}>{formatClock(c === "w" ? whiteMs : blackMs)}</Text>
+    </View>
+  );
+  const pocket = (c: Color) =>
+    pockets && (
+      <MobilePocket
+        counts={c === "w" ? pockets.white : pockets.black}
+        selected={c === role ? dropRole : null}
+        onSelect={c === role && myTurn ? setDropRole : undefined}
+      />
     );
-  }
 
-  if (!state) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.sub}>Connecting to game #{id}...</Text>
-      </View>
-    );
-  }
-
-  const orientation = role === "b" ? "black" : "white";
-  const topIsWhite = orientation === "black";
-  const topName = topIsWhite ? state.whiteName : state.blackName;
-  const bottomName = topIsWhite ? state.blackName : state.whiteName;
-  const topClock = formatClock(topIsWhite ? whiteMs : blackMs);
-  const bottomClock = formatClock(topIsWhite ? blackMs : whiteMs);
-  const lastRec = state.moves[state.moves.length - 1];
-  const lastMove: [string, string] | null = lastRec ? [lastRec.from, lastRec.to] : null;
-  const movableColor =
-    state.status === "LIVE" && role !== "spectator"
-      ? role === "w"
-        ? "white"
-        : "black"
-      : "none";
+  const status = !online
+    ? "Connection lost. Reconnecting..."
+    : notice
+      ? notice
+      : sync.paused
+        ? "The server restarted. Clocks are paused until a player returns."
+        : state.status === "ABORTED"
+          ? "Game cancelled"
+          : state.status === "COMPLETED"
+            ? `${state.result} • ${state.resultReason ?? "Game over"}`
+            : state.status === "WAITING"
+              ? `Waiting for an opponent${inviteCode ? ` • Code ${inviteCode}` : ""}`
+              : opponentAway
+                ? `Opponent disconnected. ${Math.ceil(graceMs / 1000)}s left to come back`
+                : sync.firstMoveMsLeft && state.moves.length === 0
+                  ? `${myTurn ? "Your move" : "Waiting for White"} • ${Math.ceil(firstMoveMs / 1000)}s to play the first move`
+                  : `${myTurn ? "Your move" : `${state.turn === "w" ? "White" : "Black"} to move`} • ${VARIANT_META[state.variant].label}`;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <MobileFormatRulesAndGuide
-        formatId={state.variant}
-        triggerEvent={
-          state.inCheck
-            ? "check"
-            : state.moves.length > 0
-              ? "move_played"
-              : "turn_start"
-        }
-        liveCoachTip={getVariantLiveCoachTip({
-          formatId: state.variant,
-          moveCount: state.moves.length,
-          lastSan: state.moves[state.moves.length - 1]?.san,
-          inCheck: state.inCheck,
-        })}
-      />
-      <View style={styles.playerBar}>
-        <Text style={styles.playerName}>{topName}</Text>
-        <Text style={styles.clock}>{topClock}</Text>
-      </View>
-
+      {playerBar(top)}
+      {pocket(top)}
       <MobileBoard
         fen={state.fen}
-        orientation={orientation}
-        movableColor={movableColor}
+        orientation={bottom === "b" ? "black" : "white"}
+        movableColor={live && seated ? (role === "w" ? "white" : "black") : "none"}
         dests={dests}
-        lastMove={lastMove}
-        allowPremove={state.status === "LIVE" && role !== "spectator"}
+        lastMove={lastRec ? [lastRec.from, lastRec.to] : null}
+        allowPremove={live && seated}
         premove={premove}
         onPremove={updatePremove}
-        onMove={handleMove}
+        dropSquares={dropSquares}
+        onDropSquare={(to) => dropRole && sendMove({ from: "", to, drop: dropRole })}
+        onMove={(from, to, promotion) => sendMove({ from, to, promotion })}
       />
-
-      <View style={styles.playerBar}>
-        <Text style={styles.playerName}>{bottomName}</Text>
-        <Text style={styles.clock}>{bottomClock}</Text>
-      </View>
+      {pocket(bottom)}
+      {playerBar(bottom)}
 
       <View style={styles.statusCard}>
-        <Text style={styles.statusText}>
-          {state.status === "COMPLETED"
-            ? `Game Over: ${state.result} (${state.resultReason ?? "Finished"})`
-            : state.status === "WAITING"
-              ? "Waiting for opponent to join..."
-              : `${state.turn === "w" ? "White" : "Black"} to move • ${state.variant}`}
-        </Text>
+        <Text style={styles.statusText}>{status}</Text>
       </View>
 
-      <View style={styles.actionsRow}>
-        {state.status === "WAITING" && (
-          <TouchableOpacity
-            style={styles.shareBtn}
-            onPress={() =>
-              Share.share({
-                message: `Join my Chess7 game! ${buildGameInviteUrl(state.id)}`,
-              })
-            }
-          >
-            <Text style={styles.shareText}>Share Invite Link</Text>
-          </TouchableOpacity>
-        )}
-        {state.status === "LIVE" && role !== "spectator" && (
-          <>
-            <TouchableOpacity style={styles.actionBtn} onPress={handleDraw}>
-              <Text style={styles.actionText}>
-                {drawOfferedBy && drawOfferedBy !== role ? "Accept Draw" : "Offer Draw"}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.resignBtn} onPress={handleResign}>
-              <Text style={styles.actionText}>Resign</Text>
-            </TouchableOpacity>
-          </>
-        )}
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => setShowShareModal(true)}
-        >
-          <Text style={styles.actionText}>Share</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() =>
-            router.push({ pathname: "/import", params: { pgn: state.pgn } })
-          }
-        >
-          <Text style={styles.actionText}>Analyze</Text>
-        </TouchableOpacity>
-      </View>
       {premove && (
         <TouchableOpacity style={styles.premoveBanner} onPress={() => updatePremove(null)}>
           <Text style={styles.premoveText}>
@@ -316,6 +398,99 @@ export default function MobileGameRoomScreen() {
           </Text>
         </TouchableOpacity>
       )}
+
+      {live && theirDraw && (
+        <View style={styles.actionsRow}>
+          <ActionButton label="Accept Draw" onPress={() => emit("game:draw_accept")} highlight />
+          <ActionButton label="Decline" onPress={() => emit("game:draw_decline")} />
+        </View>
+      )}
+      {live && theirTakeback && (
+        <View style={styles.actionsRow}>
+          <ActionButton label="Allow Takeback" onPress={() => emit("game:takeback_accept")} highlight />
+          <ActionButton label="Decline" onPress={() => emit("game:takeback_decline")} />
+        </View>
+      )}
+
+      {live && seated && (
+        <View style={styles.actionsRow}>
+          {canAbort ? (
+            <ActionButton label="Abort" onPress={() => emit("game:abort")} />
+          ) : (
+            <>
+              {!theirDraw && (
+                <ActionButton
+                  label={drawFrom === role ? "Draw Offered" : "Offer Draw"}
+                  onPress={() => emit("game:draw_offer")}
+                  disabled={drawFrom === role}
+                />
+              )}
+              {state.allowTakeback && !theirTakeback && (
+                <ActionButton
+                  label={takebackFrom === role ? "Requested" : "Takeback"}
+                  onPress={() => emit("game:takeback_request")}
+                  disabled={takebackFrom === role}
+                />
+              )}
+              <TouchableOpacity
+                style={styles.resignBtn}
+                onPress={() => {
+                  if (confirmResign) emit("game:resign");
+                  setConfirmResign(!confirmResign);
+                }}
+              >
+                <Text style={styles.actionText}>{confirmResign ? "Tap again" : "Resign"}</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      )}
+
+      {state.status === "WAITING" && (
+        <View style={styles.actionsRow}>
+          <ActionButton
+            label="Share Invite Link"
+            highlight
+            onPress={() =>
+              void Share.share({ message: `Join my Chess7 game! ${buildGameInviteUrl(state.id)}` }).catch(() => undefined)
+            }
+          />
+          {seated && <ActionButton label="Cancel" onPress={() => emit("game:abort")} />}
+        </View>
+      )}
+
+      {state.status === "COMPLETED" && seated && !sync.tournamentId && (
+        <View style={styles.actionsRow}>
+          <ActionButton
+            label={theirRematch ? "Accept Rematch" : rematchFrom === role ? "Rematch Offered" : "Rematch"}
+            onPress={() => emit("game:rematch")}
+            disabled={rematchFrom === role}
+            highlight
+          />
+        </View>
+      )}
+
+      <View style={styles.actionsRow}>
+        <ActionButton label="Share" onPress={() => setShowShareModal(true)} />
+        {isOver && state.variant === "standard" && (
+          <ActionButton
+            label="Analyze"
+            onPress={() => router.push({ pathname: "/import", params: { pgn: state.pgn } })}
+          />
+        )}
+      </View>
+
+      <MobileFormatRulesAndGuide
+        formatId={state.variant}
+        triggerEvent={state.inCheck ? "check" : state.moves.length > 0 ? "move_played" : "turn_start"}
+        liveCoachTip={getVariantLiveCoachTip({
+          formatId: state.variant,
+          moveCount: state.moves.length,
+          lastSan: lastRec?.san,
+          inCheck: state.inCheck,
+        })}
+      />
+
       <MobileShareModal
         visible={showShareModal}
         onClose={() => setShowShareModal(false)}
@@ -332,12 +507,33 @@ export default function MobileGameRoomScreen() {
   );
 }
 
+function ActionButton({
+  label,
+  onPress,
+  disabled = false,
+  highlight = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  highlight?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.actionBtn, highlight && styles.highlightBtn, disabled && { opacity: 0.5 }]}
+      onPress={onPress}
+      disabled={disabled}
+    >
+      <Text style={[styles.actionText, highlight && styles.highlightText]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#090d16" },
   content: { padding: 16, gap: 10 },
   center: { flex: 1, backgroundColor: "#090d16", justifyContent: "center", alignItems: "center", padding: 20 },
   sub: { color: "#94a3b8", fontSize: 13 },
-  error: { color: "#fda4af", fontSize: 13 },
   playerBar: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -349,7 +545,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  playerName: { color: "#f8fafc", fontSize: 14, fontWeight: "700" },
+  playerName: { flexShrink: 1, color: "#f8fafc", fontSize: 14, fontWeight: "700" },
   clock: { color: "#fbbf24", fontSize: 16, fontWeight: "800", fontVariant: ["tabular-nums"] },
   statusCard: {
     backgroundColor: "#111722",
@@ -359,8 +555,8 @@ const styles = StyleSheet.create({
   },
   statusText: { color: "#cbd5e1", fontSize: 12, fontWeight: "600" },
   actionsRow: { flexDirection: "row", gap: 10 },
-  shareBtn: { flex: 1, backgroundColor: "#fbbf24", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
-  shareText: { color: "#090d16", fontWeight: "800", fontSize: 13 },
+  highlightBtn: { backgroundColor: "#fbbf24" },
+  highlightText: { color: "#090d16", fontWeight: "800" },
   actionBtn: { flex: 1, backgroundColor: "#1e293b", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
   resignBtn: { flex: 1, backgroundColor: "#9f1239", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
   actionText: { color: "#f8fafc", fontWeight: "700", fontSize: 13 },

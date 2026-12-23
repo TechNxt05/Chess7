@@ -38,11 +38,16 @@ function computeVisibleSquares(fen: string, viewerColor: "w" | "b"): Set<string>
 
 export default function MobileVisionScreen() {
   const [mode, setMode] = useState<VisionMode>("FOG_OF_WAR");
-  const [fen, setFen] = useState(new Chess().fen());
+  const [moves, setMoves] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [peek, setPeek] = useState(false);
 
-  const chess = useMemo(() => new Chess(fen), [fen]);
+  const chess = useMemo(() => {
+    const game = new Chess();
+    for (const san of moves) game.move(san);
+    return game;
+  }, [moves]);
+  const fen = chess.fen();
   const dests = useMemo(() => getLegalDestsMap("standard", fen), [fen]);
   const visibleSquares = useMemo(() => computeVisibleSquares(fen, "w"), [fen]);
 
@@ -55,8 +60,8 @@ export default function MobileVisionScreen() {
       const mv = pickOfflineBotMove(fen, "CLUB");
       if (!mv) return;
       const next = new Chess(fen);
-      next.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
-      setFen(next.fen());
+      const played = next.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+      setMoves((m) => [...m, played.san]);
       triggerMobileFeedback("move");
     }, 350);
     return () => clearTimeout(t);
@@ -69,7 +74,7 @@ export default function MobileVisionScreen() {
       if (legal.includes(sq)) {
         const next = new Chess(fen);
         const mv = next.move({ from: selected, to: sq, promotion: "q" });
-        setFen(next.fen());
+        setMoves((m) => [...m, mv.san]);
         setSelected(null);
         triggerMobileFeedback(mv.captured ? "capture" : "move");
         return;
@@ -93,7 +98,7 @@ export default function MobileVisionScreen() {
             style={[styles.modeBtn, mode === m && styles.modeActive]}
             onPress={() => {
               setMode(m);
-              setFen(new Chess().fen());
+              setMoves([]);
               setSelected(null);
             }}
           >
@@ -155,6 +160,11 @@ export default function MobileVisionScreen() {
       </View>
 
       <Text style={styles.history}>
+        {chess.isCheckmate()
+          ? `Checkmate — ${chess.turn() === "w" ? "Black" : "White"} wins\n`
+          : chess.isGameOver()
+            ? "Draw\n"
+            : ""}
         Moves: {chess.history().slice(-10).join(" ") || "Play 1. e4 or d4 to start"}
       </Text>
 
@@ -168,7 +178,7 @@ export default function MobileVisionScreen() {
         <TouchableOpacity
           style={[styles.modeBtn, { flex: 1 }]}
           onPress={() => {
-            setFen(new Chess().fen());
+            setMoves([]);
             setSelected(null);
           }}
         >

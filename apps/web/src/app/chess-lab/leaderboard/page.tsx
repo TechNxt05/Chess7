@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AlertCircle, Sparkles } from "lucide-react";
+import { competitorLabel } from "@chess7/benchmarking";
 import { apiFetch } from "@/lib/api";
 
 interface LeaderboardEntry {
@@ -67,7 +68,7 @@ export default function ChessLabLeaderboardPage() {
               {entries.map((e) => (
                 <tr key={e.modelId} className="text-slate-200">
                   <td className="py-3 pr-4 font-black text-white">
-                    {e.modelId}
+                    {competitorLabel(e.modelId)}
                     {e.isProvisional && (
                       <span className="ml-2 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                         PROVISIONAL

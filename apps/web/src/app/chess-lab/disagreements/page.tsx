@@ -114,7 +114,11 @@ export default function ChessLabDisagreementsPage() {
                     <div>
                       <div className="font-bold text-white">{m.modelName}</div>
                       <div className="text-[10px] text-slate-400">
-                        {m.cp !== null ? `${(m.cp / 100).toFixed(2)} cp` : "Preference model"}
+                        {m.mate !== null
+                          ? `Mate in ${Math.abs(m.mate)}`
+                          : m.cp !== null
+                            ? `${m.cp >= 0 ? "+" : ""}${(m.cp / 100).toFixed(2)} pawns`
+                            : "Preference model"}
                       </div>
                     </div>
                     <span className="rounded-lg bg-cyan-400/20 px-2.5 py-1 font-mono font-black text-cyan-200">

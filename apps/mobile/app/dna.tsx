@@ -64,6 +64,10 @@ export default function MobileDnaScreen() {
 
   const generateCloneBot = async () => {
     if (!user) return;
+    if (games.length === 0) {
+      setMsg("Finish at least one game first, so there is something to learn from.");
+      return;
+    }
     setMsg(null);
     try {
       await apiFetch("/api/bots/custom", {
@@ -71,9 +75,10 @@ export default function MobileDnaScreen() {
         body: JSON.stringify({
           name: `${user.username} Clone`,
           elo: rating,
-          style: "Tactical & Adaptive",
+          skill: Math.max(1, Math.min(20, Math.round((rating - 250) / 145))),
+          style: "BALANCED",
           isPublic: false,
-          sampleGamesCount: games.length,
+          gamesAnalyzed: games.length,
         }),
       });
       setMsg("Clone Bot created!");

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import {
@@ -65,19 +65,25 @@ export default function EndgameUniversityPage() {
     []
   );
 
+  /** Counts oracle questions and lesson starts, so late answers can be recognised and dropped. */
+  const oracleQueryRef = useRef(0);
+  const lessonRef = useRef(0);
   const refreshOracle = useCallback(async (targetFen: string) => {
+    const query = ++oracleQueryRef.current;
+    const isLatest = () => oracleQueryRef.current === query;
     setLoadingOracle(true);
     try {
       const res = await queryEndgameOracle(targetFen);
-      setOracle(res);
+      if (isLatest()) setOracle(res);
       return res;
     } finally {
-      setLoadingOracle(false);
+      if (isLatest()) setLoadingOracle(false);
     }
   }, []);
 
   const startLesson = useCallback(
     (lesson: EndgameLesson) => {
+      lessonRef.current += 1;
       setSelectedLesson(lesson);
       setFen(lesson.fen);
       setLastMove(null);
@@ -133,6 +139,7 @@ export default function EndgameUniversityPage() {
 
     const playedUci = `${played.from}${played.to}${played.promotion ?? ""}`;
     const isBest = prevOracle?.bestMoveUci === playedUci;
+    const lesson = lessonRef.current;
     const nextMovesCount = userMovesCount + 1;
     setUserMovesCount(nextMovesCount);
     setFen(next.fen());
@@ -174,6 +181,8 @@ export default function EndgameUniversityPage() {
 
     // Oracle replies as the opponent
     const replyOracle = await refreshOracle(next.fen());
+    // Another lesson (or a restart) was chosen while the reply was being worked out.
+    if (lessonRef.current !== lesson) return;
     if (replyOracle?.bestMoveUci) {
       const repGame = new Chess(next.fen());
       try {
@@ -192,10 +201,13 @@ export default function EndgameUniversityPage() {
 
           if (repGame.isGameOver()) {
             const heldDraw = selectedLesson.goal === "DEFEND_DRAW" && repGame.isDraw();
-            const wonGame = selectedLesson.goal === "SOLVE_WIN" && repGame.isCheckmate();
-            if (heldDraw || wonGame) {
+            if (heldDraw) {
               setStatusMsg("✓ Challenge Completed!");
-              updateProgress(selectedLesson.id, (p) => ({ ...p, completed: true }));
+              updateProgress(selectedLesson.id, (p) => ({ ...p, completed: true, lastOutcome: "Draw Held" }));
+            } else {
+              setStatusMsg(
+                `Game ended: ${repGame.isCheckmate() ? "you were checkmated" : "Draw"}. Retry to master the technique.`
+              );
             }
           } else if (
             selectedLesson.goal === "DEFEND_DRAW" &&
