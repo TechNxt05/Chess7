@@ -253,7 +253,7 @@ export function PresenceAndInvitesProvider({ children }: { children: React.React
           <div className="rounded-3xl border border-amber-400/50 bg-slate-950/95 p-4 shadow-2xl backdrop-blur">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
                   <Swords className="h-5 w-5" />
                 </span>
                 <div>

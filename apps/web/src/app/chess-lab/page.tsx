@@ -179,7 +179,7 @@ export default function ChessLabOverviewPage() {
 
       {/* Model Registry */}
       <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-5">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-1">
           <div className="flex items-center gap-2">
             <FlaskConical className="h-4 w-4 text-cyan-400" />
             <h2 className="text-sm font-black text-white">Registered AI Competitor &amp; Provider Registry</h2>

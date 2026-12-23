@@ -227,7 +227,7 @@ export default function ChessLabComparePage() {
             <span className="text-xs font-black uppercase tracking-wider text-cyan-300">
               {chess.turn() === "w" ? "White to move" : "Black to move"}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -359,7 +359,7 @@ export default function ChessLabComparePage() {
               <GitCompare className="h-4 w-4 text-cyan-400" />
               Select AI Systems to Compare
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs text-slate-400">
                 Budget (ms):
                 <select

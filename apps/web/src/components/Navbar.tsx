@@ -7,6 +7,7 @@ import {
   Brain,
   ChevronDown,
   FlaskConical,
+  Home,
   LogIn,
   LogOut,
   Menu,
@@ -67,10 +68,11 @@ const MOBILE_MENU: NavGroup[] = [
 ];
 
 const MOBILE_TABS = [
+  { href: "/", label: "Home", icon: Home },
   { href: "/play", label: "Play", icon: Swords },
   { href: "/puzzles", label: "Puzzles", icon: Puzzle },
   { href: "/analysis", label: "Analysis", icon: Brain },
-  { href: "/chess-lab", label: "Chess Lab", icon: FlaskConical },
+  { href: "/chess-lab", label: "Lab", icon: FlaskConical },
 ];
 
 export function Navbar() {
@@ -192,18 +194,18 @@ export function Navbar() {
           </nav>
 
           {/* User Profile / Auth Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {user ? (
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Link
                   href="/profile"
-                  className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs hover:bg-white/10"
+                  className="flex min-w-0 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs hover:bg-white/10"
                 >
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="shrink-0 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
                     Lv.{user.level ?? 1}
                   </span>
-                  <span className="font-bold text-white">{user.username}</span>
+                  <span className="truncate font-bold text-white">{user.username}</span>
                   <span className="hidden rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300 sm:inline">
                     {user.friendCode}
                   </span>
@@ -276,7 +278,7 @@ export function Navbar() {
 
       {/* Mobile Fixed Bottom Navigation Bar */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 backdrop-blur md:hidden">
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {MOBILE_TABS.map((item) => {
             const Icon = item.icon;
             const active = isActivePath(pathname, item.href);
@@ -301,7 +303,7 @@ export function Navbar() {
             <Menu className="h-4 w-4" />
             <span>Menu</span>
             {user && pendingFriendCount > 0 && (
-              <span className="absolute right-4 top-2 h-2 w-2 rounded-full bg-emerald-400" />
+              <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-emerald-400" />
             )}
           </button>
         </div>

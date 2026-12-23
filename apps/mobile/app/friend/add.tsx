@@ -35,7 +35,7 @@ export default function FriendAddScreen() {
     try {
       await apiFetch(`/api/friends/link/${encodeURIComponent(code)}/accept`, { method: "POST" });
       setStatus(`You are now friends with ${creatorName ?? "player"}!`);
-      setTimeout(() => router.replace("/(tabs)/friends"), 900);
+      setTimeout(() => router.replace("/(tabs)/profile"), 900);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Could not accept invite");
     }

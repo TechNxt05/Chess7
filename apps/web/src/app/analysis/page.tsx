@@ -867,7 +867,7 @@ function AnalysisContent() {
 
             {/* Save MoveTree as Spaced-Repetition Repertoire */}
             <div className="mt-3 space-y-2 border-t border-white/10 pt-3 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-extrabold uppercase text-cyan-300">
                   Save Branches to Repertoire Trainer
                 </span>
@@ -925,7 +925,7 @@ function AnalysisContent() {
                   value={repName}
                   onChange={(e) => setRepName(e.target.value)}
                   placeholder="Repertoire name..."
-                  className="min-w-0 flex-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] text-white outline-none"
+                  className="w-full rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] text-white outline-none sm:w-auto sm:flex-1"
                 />
                 <select
                   value={repSide}

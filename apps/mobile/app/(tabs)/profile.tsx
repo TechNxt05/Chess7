@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 
 import { useFocusEffect, useRouter } from "expo-router";
 import { VARIANT_META, type ChessVariant } from "@chess7/chess-engine";
 import { useMobileAuth } from "../../src/context/AuthContext";
+import { FriendsSection } from "../../src/components/FriendsSection";
 import { apiFetch } from "../../src/lib/api";
 
 interface Match {
@@ -140,11 +141,13 @@ export default function ProfileTab() {
     >
       <View style={styles.card}>
         <Text style={styles.title}>{user.username} (Lv.{user.level ?? 1})</Text>
-        <Text style={styles.sub}>Friend Code: {user.friendCode} • Account Synced with Web</Text>
+        <Text style={styles.sub}>Account Synced with Web</Text>
         <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
           <Text style={styles.logoutText}>Sign Out</Text>
         </TouchableOpacity>
       </View>
+
+      <FriendsSection />
 
       <View style={styles.card}>
         <Text style={styles.title}>Glicko-2 Ratings</Text>

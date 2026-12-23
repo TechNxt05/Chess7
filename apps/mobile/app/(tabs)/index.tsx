@@ -139,7 +139,7 @@ export default function HomeTab() {
         </View>
       </View>
 
-      <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/friends")}>
+      <TouchableOpacity style={styles.actionRow} onPress={() => router.push("/profile")}>
         <Text style={styles.actionTitle}>Friends &amp; Universal Invite Links</Text>
         <Text style={styles.actionSub}>Share links that open in App or Web seamlessly</Text>
       </TouchableOpacity>

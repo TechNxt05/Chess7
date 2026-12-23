@@ -22,7 +22,7 @@ export default function ChessLabLayout({ children }: { children: React.ReactNode
       <div className="mb-6 rounded-2xl border border-cyan-500/20 bg-gradient-to-r from-[#0b1120] via-[#0e172f] to-[#0b1120] p-4 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300 ring-1 ring-cyan-400/30">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300 ring-1 ring-cyan-400/30">
               <FlaskConical className="h-5 w-5" />
             </div>
             <div>
@@ -34,7 +34,7 @@ export default function ChessLabLayout({ children }: { children: React.ReactNode
                   AI Research Studio
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="hidden text-xs text-slate-400 sm:block">
                 Multi-paradigm chess intelligence: Search Engines, Neural Nets, System-1 Decision Models &amp; Hybrid Orchestration
               </p>
             </div>
@@ -42,12 +42,12 @@ export default function ChessLabLayout({ children }: { children: React.ReactNode
         </div>
 
         <nav className="mt-4 space-y-2 border-t border-white/[0.08] pt-3" aria-label="Chess Lab">
-          <div className="flex gap-1 overflow-x-auto">
+          <div className="flex justify-between gap-0.5 overflow-x-auto sm:justify-start">
             {tabs.map((tab) => (
               <Link
                 key={tab.id}
                 href={tab.href}
-                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-black transition ${
+                className={`shrink-0 rounded-xl px-1.5 py-1.5 text-[11px] font-black sm:px-3 sm:text-xs transition ${
                   tab.active ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:bg-white/[0.08] hover:text-white"
                 }`}
               >
@@ -75,8 +75,8 @@ export default function ChessLabLayout({ children }: { children: React.ReactNode
           )}
         </nav>
 
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-cyan-400/20 bg-cyan-500/10 px-3 py-2 text-xs">
-          <span className="shrink-0 font-black text-cyan-300">{sectionInfo.title}:</span>
+        <div className="mt-3 rounded-xl border border-cyan-400/20 bg-cyan-500/10 px-3 py-2 text-xs">
+          <span className="font-black text-cyan-300">{sectionInfo.title}:</span>{" "}
           <span className="text-slate-200">{sectionInfo.summary}</span>
         </div>
       </div>

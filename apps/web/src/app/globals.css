@@ -144,6 +144,20 @@
   border-color: rgba(196, 181, 253, 0.55) !important;
 }
 
+/* Grid columns and text boxes may shrink to the screen instead of pushing past its edge. */
+@layer base {
+  .grid > *,
+  input,
+  select {
+    min-width: 0;
+  }
+}
+
+/* Icons keep their shape when the text beside them needs the room. */
+svg.lucide {
+  flex-shrink: 0;
+}
+
 html,
 body {
   max-width: 100%;

@@ -427,7 +427,7 @@ export default function BughouseRoomPage({ params }: { params: Promise<{ id: str
                   <button
                     type="button"
                     onClick={() => emit("fill_bots")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200"
+                    className="whitespace-nowrap inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200"
                   >
                     <Bot className="h-3 w-3" /> Fill Bots
                   </button>

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { apiFetch, buildFriendInviteUrl } from "../../src/lib/api";
-import { getMobileSocket } from "../../src/lib/socket";
-import { useMobileAuth } from "../../src/context/AuthContext";
+import { Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { apiFetch, buildFriendInviteUrl } from "../lib/api";
+import { getMobileSocket } from "../lib/socket";
+import { useMobileAuth } from "../context/AuthContext";
 
 interface FriendItem {
   friendshipId: string;
@@ -12,7 +12,8 @@ interface FriendItem {
   status?: "ONLINE" | "IN_GAME" | "OFFLINE";
 }
 
-export default function FriendsTab() {
+/** Friend code, requests and friends list, shown inside the Profile tab. */
+export function FriendsSection() {
   const { user } = useMobileAuth();
   const [friends, setFriends] = useState<FriendItem[]>([]);
   const [incoming, setIncoming] = useState<FriendItem[]>([]);
@@ -87,20 +88,10 @@ export default function FriendsTab() {
     await loadFriends();
   };
 
-  if (!user) {
-    return (
-      <View style={[styles.container, styles.center]}>
-        <Text style={styles.sub}>Sign in on the Profile tab to sync your Chess7 friends.</Text>
-      </View>
-    );
-  }
+  if (!user) return null;
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
+    <>
       <View style={styles.card}>
         <Text style={styles.title}>Your Friend Code: {user.friendCode}</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={shareInviteLink}>
@@ -152,6 +143,9 @@ export default function FriendsTab() {
 
       <View style={styles.card}>
         <Text style={styles.title}>Friends ({friends.length})</Text>
+        {friends.length === 0 && (
+          <Text style={styles.sub}>No friends yet. Share your link or add someone by username.</Text>
+        )}
         {friends.map((f) => (
           <View key={f.friendshipId} style={styles.friendRow}>
             <Text style={styles.friendName}>{f.username}</Text>
@@ -168,14 +162,11 @@ export default function FriendsTab() {
           </View>
         ))}
       </View>
-    </ScrollView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#090d16" },
-  center: { justifyContent: "center", alignItems: "center", padding: 24 },
-  content: { padding: 16, gap: 14 },
   card: {
     backgroundColor: "#111722",
     borderColor: "rgba(255,255,255,0.1)",

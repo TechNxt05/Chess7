@@ -1,6 +1,6 @@
 import React from "react";
 import { Tabs } from "expo-router";
-import { FlaskConical, Home, Puzzle, Swords, User, Users } from "lucide-react-native";
+import { FlaskConical, Home, Puzzle, Swords, User } from "lucide-react-native";
 
 export default function TabLayout() {
   return (
@@ -43,13 +43,6 @@ export default function TabLayout() {
         options={{
           title: "Chess Lab",
           tabBarIcon: ({ color, size }) => <FlaskConical color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="friends"
-        options={{
-          title: "Friends",
-          tabBarIcon: ({ color, size }) => <Users color={color} size={size} />,
         }}
       />
       <Tabs.Screen

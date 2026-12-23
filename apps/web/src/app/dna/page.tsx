@@ -421,7 +421,7 @@ export default function ChessDnaPage() {
       {/* Top Openings & Recurring Patterns + Inferred Style */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-3xl border border-white/10 bg-slate-900/70 p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1">
             <h3 className="text-sm font-black text-white">Most Played Openings (Measured)</h3>
             <span className="text-[11px] font-bold text-slate-400">Used for Clone Book</span>
           </div>
@@ -563,7 +563,7 @@ export default function ChessDnaPage() {
 
       {/* Saved & Community Clone Bots */}
       <div className="rounded-3xl border border-white/10 bg-slate-900/70 p-5 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-black text-white">Clone Bots Directory</h3>
             <p className="text-xs text-slate-400">

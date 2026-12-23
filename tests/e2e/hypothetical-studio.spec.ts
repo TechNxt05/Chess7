@@ -10,6 +10,12 @@ test.describe("Hypothetical Battle Studio (4x4 to 256x256)", () => {
     // Painter is opt-in (disabled by default)
     await expect(page.getByText(/Paint Pieces \(Select to enable\)/i)).toBeVisible();
 
+    // Every piece, including the Amazon, Archbishop and Chancellor, is a picture and can be painted
+    const amazon = page.getByRole("button", { name: "White Amazon (Q+N)" });
+    await expect(amazon.locator("img")).toHaveCount(2);
+    await amazon.click();
+    await expect(page.getByText(/Painting Active/i)).toBeVisible();
+
     // Generate 64x64 Canvas scenario (4 Queens vs 256 Pawns)
     await page.getByRole("button", { name: /Generate 64×64 Battle/i }).click();
     await expect(page.locator("canvas")).toBeVisible();

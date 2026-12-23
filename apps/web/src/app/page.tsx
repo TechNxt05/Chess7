@@ -6,10 +6,15 @@ import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import {
   Bot,
+  BookOpen,
   Brain,
   ChevronRight,
-  Compass,
+  Crown,
+  Dna,
+  Eye,
   FlaskConical,
+  GraduationCap,
+  Hand,
   Palette,
   Puzzle,
   RotateCcw,
@@ -28,7 +33,20 @@ const QUICK_PAIR_CONTROLS = [
   { tc: "10+0", label: "Rapid" },
   { tc: "15+10", label: "Rapid" },
   { tc: "30+0", label: "Classical" },
-  { tc: "9 Variants", label: "Custom" },
+  { tc: "All 9", label: "Variants" },
+];
+
+const MORE_LINKS = [
+  { icon: Hand, label: "Hand & Brain", sub: "2v2 team mode", href: "/hand-brain" },
+  { icon: Users, label: "Bughouse", sub: "2v2 dual-board", href: "/bughouse" },
+  { icon: BookOpen, label: "Repertoires", sub: "Opening drills", href: "/repertoires" },
+  { icon: Crown, label: "Endgames", sub: "Tablebase drills", href: "/endgames" },
+  { icon: Eye, label: "Vision", sub: "Blindfold & fog", href: "/vision" },
+  { icon: Trophy, label: "Tournaments", sub: "Arena & Swiss", href: "/tournaments" },
+  { icon: Dna, label: "Chess DNA", sub: "Clone bots", href: "/dna" },
+  { icon: GraduationCap, label: "Learn", sub: "Openings & endgames", href: "/learn" },
+  { icon: Users, label: "Friends", sub: "Invites & challenges", href: "/friends" },
+  { icon: Palette, label: "Themes", sub: "Boards, 3D & sounds", href: "/themes" },
 ];
 
 export default function HomePage() {
@@ -108,14 +126,14 @@ export default function HomePage() {
           <div className="rounded-xl border border-white/10 bg-[#111722] p-5">
             <div className="mb-3 flex items-baseline justify-between">
               <h1 className="text-lg font-bold tracking-tight text-white">Quick Pairing</h1>
-              <span className="text-xs text-slate-400">Click a time control to play</span>
+              <span className="text-xs text-slate-400">Pick a time control</span>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
               {QUICK_PAIR_CONTROLS.map((item) => (
                 <Link
                   key={item.tc}
-                  href="/play"
+                  href={item.tc.includes("+") ? `/play?tc=${encodeURIComponent(item.tc)}` : "/play"}
                   className="group flex flex-col items-center justify-center rounded-lg border border-white/10 bg-[#182030] py-3.5 transition hover:border-amber-400/50 hover:bg-[#1f293d]"
                 >
                   <span className="tabular-chess text-base font-bold text-white group-hover:text-amber-300">
@@ -132,7 +150,7 @@ export default function HomePage() {
               {
                 icon: Swords,
                 title: "Play Online or With a Friend",
-                sub: "Live Socket.IO clocks, Glicko-2 ratings & invite links",
+                sub: "Live games, ratings & invite links",
                 href: "/play",
               },
               {
@@ -182,27 +200,25 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Bottom Compact Utility Strip */}
-      <div className="grid gap-2 sm:grid-cols-4">
-        {[
-          { icon: Compass, label: "Opening & Endgame Drills", href: "/learn" },
-          { icon: Trophy, label: "Tournaments", href: "/tournaments" },
-          { icon: Users, label: "Friends", href: "/friends" },
-          { icon: Palette, label: "Themes & 3D Pieces", href: "/themes" },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
+      {/* Everything else, in the same order as the mobile app's home screen */}
+      <section>
+        <h2 className="mb-3 text-base font-bold text-white">Training, Arena &amp; Customization</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          {MORE_LINKS.map(({ icon: Icon, label, sub, href }) => (
             <Link
-              key={item.label}
-              href={item.href}
-              className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-[#111722] px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-white/25 hover:text-white"
+              key={href}
+              href={href}
+              className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-[#111722] px-3 py-3 transition hover:border-white/25"
             >
-              <Icon className="h-4 w-4 text-slate-400" />
-              {item.label}
+              <Icon className="h-4 w-4 text-amber-400" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-100">{label}</div>
+                <div className="text-[11px] leading-snug text-slate-400">{sub}</div>
+              </div>
             </Link>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

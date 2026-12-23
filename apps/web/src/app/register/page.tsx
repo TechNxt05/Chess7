@@ -37,7 +37,7 @@ function RegisterForm() {
     <div className="mx-auto flex min-h-[75vh] max-w-md items-center px-4 py-8">
       <div className="w-full rounded-3xl border border-white/10 bg-white/5 p-6 shadow-2xl sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400 text-slate-950">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-950">
             <Crown className="h-5 w-5" />
           </span>
           <div>

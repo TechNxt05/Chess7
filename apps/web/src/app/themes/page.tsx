@@ -130,7 +130,7 @@ export default function ThemesPage() {
                         <span className="truncate text-sm font-extrabold text-white">{t.name}</span>
                         {active && <Check className="h-4 w-4 shrink-0 text-amber-400" />}
                       </div>
-                      <div className="truncate text-[11px] text-slate-400">{t.tagline}</div>
+                      <div className="text-[11px] leading-snug text-slate-400">{t.tagline}</div>
                     </div>
                   </button>
                 );
@@ -216,7 +216,7 @@ export default function ThemesPage() {
               <div className="p-3">
                 <div className="text-sm font-black text-white">{gm.name}</div>
                 <div className="text-[11px] text-amber-300">{gm.title}</div>
-                <div className="mt-1.5 truncate text-[10px] text-slate-400">
+                <div className="mt-1.5 break-words text-[10px] text-slate-400">
                   Photo: {gm.artist} ({gm.license})
                 </div>
               </div>

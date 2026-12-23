@@ -14,6 +14,39 @@ interface CustomGridBoardProps {
 
 const PIECE_KEYS = ["wK", "wQ", "wR", "wB", "wN", "wP", "bK", "bQ", "bR", "bB", "bN", "bP"];
 
+function getPieceSrc(color: "w" | "b", type: string, pieceStyleId: string) {
+  const code = `${color}${type.toUpperCase()}`;
+  if (pieceStyleId === "real_chaturanga") {
+    return `/pieces/real-chaturanga/${code}.png`;
+  }
+  return `/pieces/royal-3d/${code}.svg`;
+}
+
+/** Amazon, Archbishop and Chancellor move like this piece and a knight, and are drawn that way. */
+const FAIRY_BASE: Partial<Record<CustomPiece["type"], "q" | "b" | "r">> = { a: "q", h: "b", c: "r" };
+
+/** A piece in the player's chosen set, including the Amazon, Archbishop and Chancellor. */
+export function CustomPieceImage({ piece }: { piece: CustomPiece }) {
+  const { pieceStyleId, pieceFilter } = useChess7Theme();
+  const base = FAIRY_BASE[piece.type];
+  const image = (type: string, className: string) => (
+    <img
+      src={getPieceSrc(piece.color, type, pieceStyleId)}
+      alt=""
+      draggable={false}
+      style={{ filter: pieceFilter }}
+      className={`select-none object-contain drop-shadow-sm ${className}`}
+    />
+  );
+  if (!base) return image(piece.type, "h-full w-full");
+  return (
+    <span className="relative block h-full w-full">
+      {image(base, "absolute left-0 top-0 h-[88%] w-[78%]")}
+      {image("n", "absolute bottom-0 right-0 h-[62%] w-[62%]")}
+    </span>
+  );
+}
+
 export function CustomGridBoard({
   state,
   lastMove = null,
@@ -21,31 +54,12 @@ export function CustomGridBoard({
   onSquareClick,
   onCanvasReady,
 }: CustomGridBoardProps) {
-  const { theme, pieceStyleId, pieceFilter } = useChess7Theme();
+  const { theme } = useChess7Theme();
   const { size, grid } = state;
   const [isDragging, setIsDragging] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Record<string, HTMLImageElement>>({});
   const [spritesLoaded, setSpritesLoaded] = useState(0);
-
-  const getPieceSrc = (color: "w" | "b", type: string) => {
-    const code = `${color}${type.toUpperCase()}`;
-    if (pieceStyleId === "real_chaturanga") {
-      return `/pieces/real-chaturanga/${code}.png`;
-    }
-    return `/pieces/royal-3d/${code}.svg`;
-  };
-
-  const getFairySvgDataUrl = (color: "w" | "b", type: "a" | "h" | "c") => {
-    const fill = color === "w" ? "#f8fafc" : "#0f172a";
-    const stroke = color === "w" ? "#0f172a" : "#f8fafc";
-    const accent = type === "a" ? "#f59e0b" : type === "h" ? "#a855f7" : "#10b981";
-    const symbol = type === "a" ? "♕♞" : type === "h" ? "♗♞" : "♖♞";
-    const label = type.toUpperCase();
-    return `data:image/svg+xml;utf8,${encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="${fill}" stroke="${accent}" stroke-width="4"/><circle cx="32" cy="32" r="22" fill="none" stroke="${stroke}" stroke-width="1.5" opacity="0.4"/><text x="32" y="31" text-anchor="middle" font-size="18" font-weight="900" fill="${stroke}" font-family="sans-serif">${label}</text><text x="32" y="48" text-anchor="middle" font-size="13" fill="${accent}">${symbol}</text></svg>`
-    )}`;
-  };
 
   useEffect(() => {
     const stop = () => setIsDragging(false);
@@ -114,11 +128,18 @@ export function CustomGridBoard({
           ctx.fillRect(x, y, cell, cell);
         }
 
-        const code = `${p.color}${p.type.toUpperCase()}`;
-        const sprite = spritesRef.current[code];
-        if (size <= 64 && sprite && sprite.complete) {
+        const base = FAIRY_BASE[p.type];
+        const sprite = spritesRef.current[`${p.color}${(base ?? p.type).toUpperCase()}`];
+        const knight = base ? spritesRef.current[`${p.color}N`] : undefined;
+        if (size <= 64 && sprite && (!base || knight)) {
           const pad = cell * 0.08;
-          ctx.drawImage(sprite, x + pad, y + pad, cell - pad * 2, cell - pad * 2);
+          const inner = cell - pad * 2;
+          if (knight) {
+            ctx.drawImage(sprite, x + pad, y + pad, inner * 0.82, inner * 0.82);
+            ctx.drawImage(knight, x + cell * 0.4, y + cell * 0.4, cell * 0.58, cell * 0.58);
+          } else {
+            ctx.drawImage(sprite, x + pad, y + pad, inner, inner);
+          }
         } else {
           // Ultra-crisp high-contrast token for 64x64 - 256x256
           const radius = Math.max(1.6, cell * 0.42);
@@ -213,19 +234,7 @@ export function CustomGridBoard({
               }}
               className="relative flex aspect-square w-full items-center justify-center p-[6%] transition-colors hover:brightness-110"
             >
-              {piece && (
-                <img
-                  src={
-                    piece.type === "a" || piece.type === "h" || piece.type === "c"
-                      ? getFairySvgDataUrl(piece.color, piece.type)
-                      : getPieceSrc(piece.color, piece.type)
-                  }
-                  alt={`${piece.color}${piece.type}`}
-                  draggable={false}
-                  style={{ filter: pieceFilter }}
-                  className="h-full w-full select-none object-contain drop-shadow-sm"
-                />
-              )}
+              {piece && <CustomPieceImage piece={piece} />}
               {c === 0 && size <= 12 && (
                 <span
                   style={{ color: theme.coordColor }}

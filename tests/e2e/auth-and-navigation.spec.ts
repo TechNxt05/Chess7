@@ -9,6 +9,15 @@ test.describe("Auth, Guest Session & Mobile Layout Regression", () => {
     await expect(botsLink).toHaveAttribute("href", "/play?mode=bot");
   });
 
+  test("home has a board, and its time controls carry over to Play", async ({ page, isMobile }) => {
+    await page.goto("/play");
+    if (isMobile) await page.getByRole("link", { name: "Home", exact: true }).click();
+    else await page.getByRole("link", { name: /Chess7 Logo/ }).click();
+    await expect(page.locator("cg-board")).toBeVisible();
+    await page.getByRole("link", { name: /10\+0/ }).click();
+    await expect(page.getByRole("button", { name: "10+0 Rapid" })).toHaveClass(/border-amber-400/);
+  });
+
   test("login & register flows work cleanly without polluting production DB", async ({ page }) => {
     await page.route("**/api/auth/login", async (route) => {
       await route.fulfill({
@@ -40,13 +49,23 @@ test.describe("Auth, Guest Session & Mobile Layout Regression", () => {
 
   test("no horizontal overflow on mobile or desktop viewports", async ({ page }) => {
     test.setTimeout(90_000);
-    for (const route of ["/", "/play?mode=bot", "/puzzles", "/analysis", "/themes", "/chess-lab/scenarios"]) {
+    for (const route of ["/", "/play?mode=bot", "/puzzles", "/analysis", "/themes", "/chess-lab/scenarios", "/play", "/hand-brain", "/chess-lab/compare"]) {
       await page.goto(route);
-      await page.waitForLoadState("domcontentloaded");
-      const overflow = await page.evaluate(() => {
-        return document.documentElement.scrollWidth - window.innerWidth;
+      await expect(page.locator("main h1, main h2").first()).toBeVisible();
+      // The site clips sideways overflow, so the page width alone never shows it: check the content.
+      const cutOff = await page.evaluate(() => {
+        const scrolls = (el: Element) => {
+          for (let p = el.parentElement; p; p = p.parentElement) {
+            if (/auto|scroll/.test(getComputedStyle(p).overflowX)) return true;
+          }
+          return false;
+        };
+        return [...document.querySelectorAll("main *")]
+          .filter((el) => !el.closest(".cg-wrap, svg") && el.getBoundingClientRect().right > window.innerWidth + 2)
+          .filter((el) => !scrolls(el))
+          .map((el) => `${el.tagName} ${(el.textContent ?? "").slice(0, 40)}`);
       });
-      expect(overflow, `Horizontal overflow detected on ${route}`).toBeLessThanOrEqual(2);
+      expect(cutOff, `Content past the right edge on ${route}`).toEqual([]);
     }
   });
 });

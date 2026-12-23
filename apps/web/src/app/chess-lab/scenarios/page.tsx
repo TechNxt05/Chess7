@@ -12,7 +12,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { CustomGridBoard } from "@/components/CustomGridBoard";
+import { CustomGridBoard, CustomPieceImage } from "@/components/CustomGridBoard";
 import { useChess7Theme } from "@/components/ThemeContext";
 import {
   HYPOTHETICAL_PRESETS,
@@ -36,25 +36,25 @@ import {
 } from "@/lib/customBoardEngine";
 import { playChessSound } from "@/lib/sound";
 
-const PALETTE_PIECES: Array<{ label: string; piece: CustomPiece; title?: string }> = [
-  { label: "♔", piece: { color: "w", type: "k" } },
-  { label: "♕", piece: { color: "w", type: "q" } },
-  { label: "♖", piece: { color: "w", type: "r" } },
-  { label: "♗", piece: { color: "w", type: "b" } },
-  { label: "♘", piece: { color: "w", type: "n" } },
-  { label: "♙", piece: { color: "w", type: "p" } },
-  { label: "wA", piece: { color: "w", type: "a" }, title: "White Amazon (Q+N)" },
-  { label: "wH", piece: { color: "w", type: "h" }, title: "White Archbishop (B+N)" },
-  { label: "wC", piece: { color: "w", type: "c" }, title: "White Chancellor (R+N)" },
-  { label: "♚", piece: { color: "b", type: "k" } },
-  { label: "♛", piece: { color: "b", type: "q" } },
-  { label: "♜", piece: { color: "b", type: "r" } },
-  { label: "♝", piece: { color: "b", type: "b" } },
-  { label: "♞", piece: { color: "b", type: "n" } },
-  { label: "♟", piece: { color: "b", type: "p" } },
-  { label: "bA", piece: { color: "b", type: "a" }, title: "Black Amazon (Q+N)" },
-  { label: "bH", piece: { color: "b", type: "h" }, title: "Black Archbishop (B+N)" },
-  { label: "bC", piece: { color: "b", type: "c" }, title: "Black Chancellor (R+N)" },
+const PALETTE_PIECES: Array<{ piece: CustomPiece; title: string }> = [
+  { piece: { color: "w", type: "k" }, title: "White King" },
+  { piece: { color: "w", type: "q" }, title: "White Queen" },
+  { piece: { color: "w", type: "r" }, title: "White Rook" },
+  { piece: { color: "w", type: "b" }, title: "White Bishop" },
+  { piece: { color: "w", type: "n" }, title: "White Knight" },
+  { piece: { color: "w", type: "p" }, title: "White Pawn" },
+  { piece: { color: "w", type: "a" }, title: "White Amazon (Q+N)" },
+  { piece: { color: "w", type: "h" }, title: "White Archbishop (B+N)" },
+  { piece: { color: "w", type: "c" }, title: "White Chancellor (R+N)" },
+  { piece: { color: "b", type: "k" }, title: "Black King" },
+  { piece: { color: "b", type: "q" }, title: "Black Queen" },
+  { piece: { color: "b", type: "r" }, title: "Black Rook" },
+  { piece: { color: "b", type: "b" }, title: "Black Bishop" },
+  { piece: { color: "b", type: "n" }, title: "Black Knight" },
+  { piece: { color: "b", type: "p" }, title: "Black Pawn" },
+  { piece: { color: "b", type: "a" }, title: "Black Amazon (Q+N)" },
+  { piece: { color: "b", type: "h" }, title: "Black Archbishop (B+N)" },
+  { piece: { color: "b", type: "c" }, title: "Black Chancellor (R+N)" },
 ];
 
 function cpToWhitePct(cp: number, mate: number | null): number {
@@ -373,15 +373,15 @@ export default function HypotheticalScenariosPage() {
         {/* Board + Eval Bar + Playback Controls */}
         <div className={`flex min-w-0 flex-col items-center gap-3 ${cinemaMode ? "w-full max-w-[600px]" : "lg:col-span-7"}`}>
           {/* Material & Engine Header */}
-          <div className="flex w-full max-w-[576px] items-center justify-between rounded-2xl bg-slate-900/70 px-4 py-2 text-xs">
-            <span className="font-bold text-white">
-              ♔ White: <span className="text-amber-300">{material.white} pts</span>
+          <div className="flex w-full max-w-[576px] items-center justify-between gap-2 rounded-2xl bg-slate-900/70 px-3 sm:px-4 py-2 text-xs">
+            <span className="whitespace-nowrap font-bold text-white">
+              ♔ White: <span className="text-amber-300">{material.white}<span className="hidden sm:inline"> pts</span></span>
             </span>
-            <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-cyan-300">
+            <span className="min-w-0 truncate rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-cyan-300">
               {useSf ? "Stockfish 19 WASM" : activeEngineLabel}
             </span>
-            <span className="font-bold text-white">
-              ♚ Black: <span className="text-cyan-300">{material.black} pts</span>
+            <span className="whitespace-nowrap font-bold text-white">
+              ♚ Black: <span className="text-cyan-300">{material.black}<span className="hidden sm:inline"> pts</span></span>
             </span>
           </div>
 
@@ -538,13 +538,13 @@ export default function HypotheticalScenariosPage() {
                 <div className="font-extrabold uppercase text-cyan-300">
                   Custom Army Generator
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid gap-2 sm:grid-cols-2">
                   <div className="flex items-center gap-1 rounded-xl bg-white/5 p-1.5">
                     <span className="font-bold text-white">♔</span>
                     <select
                       value={armyWhiteType}
                       onChange={(e) => setArmyWhiteType(e.target.value as PieceType)}
-                      className="flex-1 bg-transparent text-xs font-bold text-white outline-none"
+                      className="min-w-0 flex-1 bg-transparent text-xs font-bold text-white outline-none"
                     >
                       <option value="q" className="bg-slate-900">Queens</option>
                       <option value="a" className="bg-slate-900">Amazons (Q+N)</option>
@@ -561,7 +561,7 @@ export default function HypotheticalScenariosPage() {
                       max={512}
                       value={armyWhiteCountText}
                       onChange={(e) => setArmyWhiteCountText(e.target.value)}
-                      className="w-14 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
+                      className="w-14 shrink-0 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
                     />
                   </div>
                   <div className="flex items-center gap-1 rounded-xl bg-white/5 p-1.5">
@@ -569,7 +569,7 @@ export default function HypotheticalScenariosPage() {
                     <select
                       value={armyBlackType}
                       onChange={(e) => setArmyBlackType(e.target.value as PieceType)}
-                      className="flex-1 bg-transparent text-xs font-bold text-white outline-none"
+                      className="min-w-0 flex-1 bg-transparent text-xs font-bold text-white outline-none"
                     >
                       <option value="p" className="bg-slate-900">Pawns</option>
                       <option value="a" className="bg-slate-900">Amazons (Q+N)</option>
@@ -586,7 +586,7 @@ export default function HypotheticalScenariosPage() {
                       max={512}
                       value={armyBlackCountText}
                       onChange={(e) => setArmyBlackCountText(e.target.value)}
-                      className="w-14 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
+                      className="w-14 shrink-0 rounded bg-white/10 px-1 py-0.5 text-right font-mono text-white outline-none"
                     />
                   </div>
                 </div>
@@ -711,7 +711,7 @@ export default function HypotheticalScenariosPage() {
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-7 gap-1.5">
+              <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-9">
                 {PALETTE_PIECES.map((item, i) => {
                   const active =
                     selectedBrush !== null &&
@@ -722,14 +722,15 @@ export default function HypotheticalScenariosPage() {
                     <button
                       key={i}
                       type="button"
+                      title={item.title}
+                      aria-label={item.title}
+                      aria-pressed={active}
                       onClick={() => setSelectedBrush(active ? null : item.piece)}
-                      className={`flex h-9 items-center justify-center rounded-xl text-xl transition ${
-                        active
-                          ? "bg-amber-400 text-slate-950"
-                          : "bg-white/10 text-white hover:bg-white/20"
+                      className={`flex h-11 items-center justify-center rounded-xl p-1 transition ${
+                        active ? "bg-amber-400" : "bg-slate-500/60 hover:bg-slate-400/60"
                       }`}
                     >
-                      {item.label}
+                      <CustomPieceImage piece={item.piece} />
                     </button>
                   );
                 })}
@@ -737,7 +738,8 @@ export default function HypotheticalScenariosPage() {
                   type="button"
                   onClick={() => setSelectedBrush(selectedBrush === "ERASE" ? null : "ERASE")}
                   title="Erase Piece"
-                  className={`flex h-9 items-center justify-center rounded-xl transition ${
+                  aria-label="Erase Piece"
+                  className={`flex h-11 items-center justify-center rounded-xl transition ${
                     selectedBrush === "ERASE"
                       ? "bg-rose-500 text-white"
                       : "bg-white/10 text-slate-300 hover:bg-white/20"

@@ -66,7 +66,7 @@ export default function LearnPage() {
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={`rounded-xl px-4 py-2 ${
+              className={`rounded-xl px-3 py-2 sm:px-4 ${
                 tab === t ? "bg-amber-400 text-slate-950" : "text-slate-300"
               }`}
             >

@@ -194,9 +194,9 @@ export default function ChessLabTournamentsPage() {
           </div>
           <div className="max-h-48 space-y-1.5 overflow-y-auto text-xs">
             {previewPairings.map((p, idx) => (
-              <div key={idx} className="flex justify-between rounded-lg bg-slate-950/60 px-2.5 py-1.5">
+              <div key={idx} className="flex justify-between gap-3 rounded-lg bg-slate-950/60 px-2.5 py-1.5">
                 <span className="text-slate-400">R{p.round}</span>
-                <span className="font-bold text-white">
+                <span className="text-right font-bold text-white">
                   {competitorLabel(p.whiteModelId)} (W) vs {competitorLabel(p.blackModelId)} (B)
                 </span>
               </div>

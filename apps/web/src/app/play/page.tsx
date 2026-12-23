@@ -194,6 +194,12 @@ function PlayPageContent() {
     const m = search.get("mode");
     const customBotId = search.get("customBotId");
     const fenParam = search.get("fen");
+    // The home page links here with a time control already picked.
+    const tcParam = search.get("tc");
+    if (tcParam && TIME_CONTROL_PRESETS.some((t) => t.id === tcParam)) {
+      setTcId(tcParam);
+      setUseCustomTime(false);
+    }
     if (fenParam && isPlayableFen("standard", fenParam)) {
       setMode("BOT");
       setShowBotSetupModal(false);
@@ -699,11 +705,11 @@ function PlayPageContent() {
           </p>
         </div>
 
-        <div className="flex w-full rounded-2xl border border-white/10 bg-white/5 p-1 text-xs font-bold sm:w-auto">
+        <div className="grid w-full grid-cols-4 rounded-2xl border border-white/10 bg-white/5 p-1 text-[11px] sm:flex sm:text-xs font-bold sm:w-auto">
           <button
             type="button"
             onClick={() => setMode("ONLINE")}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 sm:flex-initial sm:px-4 ${
+            className={`flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1 py-2 sm:flex-row sm:gap-1.5 sm:px-4 ${
               mode === "ONLINE" ? "bg-amber-400 text-slate-950" : "text-slate-300"
             }`}
           >
@@ -715,7 +721,7 @@ function PlayPageContent() {
               setMode("BOT");
               setShowBotSetupModal(true);
             }}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 sm:flex-initial sm:px-4 ${
+            className={`flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1 py-2 sm:flex-row sm:gap-1.5 sm:px-4 ${
               mode === "BOT" ? "bg-amber-400 text-slate-950" : "text-slate-300"
             }`}
           >
@@ -728,7 +734,7 @@ function PlayPageContent() {
               setPracticeType("NONE");
               startLocalGame("PASS_PLAY", variant, liveAnalysisEnabled);
             }}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 sm:flex-initial sm:px-4 ${
+            className={`flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1 py-2 sm:flex-row sm:gap-1.5 sm:px-4 ${
               mode === "PASS_PLAY" ? "bg-amber-400 text-slate-950" : "text-slate-300"
             }`}
           >
@@ -737,7 +743,7 @@ function PlayPageContent() {
           <button
             type="button"
             onClick={() => setMode("BOARD_EDITOR")}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 sm:flex-initial sm:px-4 ${
+            className={`flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1 py-2 sm:flex-row sm:gap-1.5 sm:px-4 ${
               mode === "BOARD_EDITOR" ? "bg-amber-400 text-slate-950" : "text-slate-300"
             }`}
           >
@@ -759,7 +765,7 @@ function PlayPageContent() {
         />
       ) : mode === "ONLINE" ? (
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-5 rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:p-6 lg:col-span-7">
+          <div className="space-y-5 min-w-0 rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:p-6 lg:col-span-7">
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 Your Display Name
@@ -825,7 +831,7 @@ function PlayPageContent() {
                       key={p.id}
                       type="button"
                       onClick={() => setTcId(p.id)}
-                      className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                      className={`rounded-xl border px-1.5 py-2 text-xs font-bold transition sm:px-2.5 ${
                         tcId === p.id
                           ? "border-amber-400 bg-amber-400/20 text-amber-300"
                           : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
@@ -855,7 +861,7 @@ function PlayPageContent() {
                     }`}
                   >
                     <div className="font-extrabold">{VARIANT_META[v].label}</div>
-                    <div className="truncate text-[10px] opacity-75">{VARIANT_META[v].description}</div>
+                    <div className="text-[10px] leading-snug opacity-75">{VARIANT_META[v].description}</div>
                   </button>
                 ))}
               </div>
@@ -915,7 +921,7 @@ function PlayPageContent() {
               </div>
             )}
 
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row">
               <button
                 type="button"
                 onClick={searching ? handleCancelSearch : handleFindMatch}
@@ -927,7 +933,7 @@ function PlayPageContent() {
                 type="button"
                 disabled={creatingRoom}
                 onClick={() => handleCreateChallenge()}
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-60"
               >
                 <Link2 className="h-4 w-4" /> {creatingRoom ? "Creating..." : "Create Friend Room"}
               </button>
@@ -976,7 +982,7 @@ function PlayPageContent() {
                   <input
                     readOnly
                     value={createdRoom.url}
-                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 text-xs text-slate-200"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 text-xs text-slate-200 sm:w-auto sm:flex-1"
                   />
                   <button
                     type="button"
@@ -1042,7 +1048,7 @@ function PlayPageContent() {
             </div>
 
             <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:p-6">
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-amber-300">
                   <Users className="h-4 w-4" /> Online Friends ({onlineFriends.length})
                 </h2>
@@ -1166,7 +1172,7 @@ function PlayPageContent() {
           </div>
 
           <div className="min-w-0 space-y-4 rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:p-5 lg:col-span-5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-bold uppercase text-amber-300">
                   {mode === "BOT"
@@ -1177,7 +1183,7 @@ function PlayPageContent() {
                   {localGame.whiteName} vs {localGame.blackName}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {allowTakeback && localGame.moves.length > 0 && (
                   <button
                     type="button"
@@ -1246,11 +1252,11 @@ function PlayPageContent() {
             </div>
 
             {mode === "BOT" && (
-              <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3 text-xs">
-                <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3 text-xs">
+                <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
                   <span className="text-2xl">{selectedBot.avatar}</span>
                   <div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-black text-white">{selectedBot.name}</span>
                       <span className="rounded bg-slate-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                         {selectedBot.elo}
@@ -1276,7 +1282,7 @@ function PlayPageContent() {
             )}
 
             {assistEval && (
-              <div className="flex items-center justify-between rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-bold text-emerald-200">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
                   Assist Best Move: <strong className="text-white">{assistEval.bestMoveSan ?? "—"}</strong>
@@ -1359,7 +1365,7 @@ function PlayPageContent() {
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                     Match / Practice Mode
                 </div>
-                  <div className="grid grid-cols-4 gap-1 text-[11px] font-bold">
+                  <div className="grid grid-cols-2 gap-1 text-[11px] sm:grid-cols-4 font-bold">
                     {(
                       [
                         { id: "NONE", label: "Normal" },
@@ -1615,7 +1621,7 @@ function PlayPageContent() {
       {/* Bot Setup Modal */}
       {showBotSetupModal && mode === "BOT" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-md rounded-3xl bg-slate-900 p-6 shadow-2xl">
+          <div className="relative max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-slate-900 p-5 sm:p-6 shadow-2xl">
             <button
               type="button"
               aria-label="Close bot setup and play default 1500 Elo"

@@ -366,7 +366,7 @@ export default function ChessLabBattlesPage() {
               <Radio className="h-3.5 w-3.5" />
               Broadcast Mode: {broadcastEnabled ? "ON" : "OFF"}
             </button>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <select
                 value={broadcastProvider}
                 onChange={(e) =>
@@ -396,7 +396,7 @@ export default function ChessLabBattlesPage() {
 
         {/* Live Broadcast Commentary Feed */}
         <div className="rounded-2xl border border-purple-500/20 bg-slate-950/70 p-4">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
             <span className="text-xs font-black uppercase tracking-wider text-purple-300">
               Live Broadcast Commentary (Critical Moments Only)
             </span>

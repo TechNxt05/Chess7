@@ -858,7 +858,7 @@ export default function PuzzlesPage() {
                 <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-cyan-300">
                   {cur.primaryTheme || cur.theme || "Tactics"} • {cur.rating}
                 </span>
-                <h2 className="mt-1 truncate text-xl font-black text-white">{cur.title}</h2>
+                <h2 className="mt-1 break-words text-xl font-black text-white">{cur.title}</h2>
                 <p className="text-xs text-slate-400">
                   Find the best move for <strong className="text-white">{puzzleColor.toUpperCase()}</strong>
                 </p>
