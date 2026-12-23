@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useKeepAwake } from "expo-keep-awake";
 import {
   applyVariantMove,
   getDropDests,
@@ -12,6 +13,7 @@ import {
   type Chess7GameState,
 } from "@chess7/chess-engine";
 import { MobileBoard, type MobilePremove } from "../../src/components/MobileBoard";
+import { GameChat, type ChatMessage } from "../../src/components/GameChat";
 import { MobilePocket } from "../../src/components/MobilePocket";
 import { MobileShareModal } from "../../src/components/MobileShareModal";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
@@ -19,7 +21,7 @@ import { ApiError, apiFetch, buildGameInviteUrl } from "../../src/lib/api";
 import { useMobileIdentity } from "../../src/lib/guest";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
 import { getMobileSocket } from "../../src/lib/socket";
-import { formatClock, useCountdown } from "../../src/lib/useClock";
+import { Countdown } from "../../src/components/Countdown";
 
 type Color = "w" | "b";
 interface MoveInput {
@@ -57,7 +59,12 @@ export default function MobileGameRoomScreen() {
   return <GameRoom key={id} id={id} />;
 }
 
+const graceText = (ms: number) => `${Math.ceil(ms / 1000)}s left to come back`;
+const firstMoveText = (ms: number) => `${Math.ceil(ms / 1000)}s to play the first move`;
+
 function GameRoom({ id }: { id: string }) {
+  useKeepAwake();
+  const [chat, setChat] = useState<ChatMessage[]>([]);
   const router = useRouter();
   const me = useMobileIdentity();
   const [sync, setSync] = useState<ServerSync | null>(null);
@@ -130,7 +137,7 @@ function GameRoom({ id }: { id: string }) {
   useEffect(() => {
     if (!id) return;
     let active = true;
-    apiFetch<{ state: Chess7GameState; inviteCode?: string | null; ratingChange?: RatingChange | null }>(
+    apiFetch<{ state: Chess7GameState; chat?: ChatMessage[]; inviteCode?: string | null; ratingChange?: RatingChange | null }>(
       `/api/games/${encodeURIComponent(id)}`
     )
       .then((res) => {
@@ -138,6 +145,7 @@ function GameRoom({ id }: { id: string }) {
         // The live connection may have answered first; its state is newer.
         setSync((prev) => prev ?? { state: res.state });
         shownPlyRef.current ??= res.state.moves.length;
+        setChat(res.chat ?? []);
         setInviteCode(res.inviteCode ?? null);
         setRatingChange((prev) => prev ?? res.ratingChange ?? null);
       })
@@ -268,18 +276,16 @@ function GameRoom({ id }: { id: string }) {
 
   // The first move is free, and clocks stop while a restarted server waits for the players.
   const clockRuns = Boolean(state?.status === "LIVE" && state.moves.length > 0 && !sync?.paused && online);
-  const whiteMs = useCountdown(sync, state?.whiteTimeMs ?? 0, clockRuns && state?.turn === "w");
-  const blackMs = useCountdown(sync, state?.blackTimeMs ?? 0, clockRuns && state?.turn === "b");
-  const firstMoveMs = useCountdown(
-    sync,
-    sync?.firstMoveMsLeft ?? 0,
-    Boolean(sync?.firstMoveMsLeft && state?.status === "LIVE")
-  );
+  const clockSide = clockRuns ? state?.turn : null;
+  /** When the clocks shown now were received; a move sent later must account for the time since. */
+  const syncedAtRef = useRef(0);
+  useEffect(() => {
+    syncedAtRef.current = performance.now();
+  }, [sync]);
   const opponent = role === "b" ? network.w : network.b;
   const opponentAway = Boolean(
     state?.status === "LIVE" && role !== "spectator" && !opponent.connected && opponent.disconnectedAt
   );
-  const graceMs = useCountdown(opponent, opponent.graceMsLeft ?? 60_000, opponentAway);
 
   const variant = state?.variant ?? "standard";
   const fen = state?.fen ?? "";
@@ -324,7 +330,13 @@ function GameRoom({ id }: { id: string }) {
 
   const sendMove = (move: MoveInput) => {
     if (!myTurn || pendingRef.current) return;
-    if (!play({ ...sync, state: { ...state, whiteTimeMs: whiteMs, blackTimeMs: blackMs } }, move)) {
+    const spent = clockRuns ? performance.now() - syncedAtRef.current : 0;
+    const now = {
+      ...state,
+      whiteTimeMs: Math.max(0, state.whiteTimeMs - (role === "w" ? spent : 0)),
+      blackTimeMs: Math.max(0, state.blackTimeMs - (role === "b" ? spent : 0)),
+    };
+    if (!play({ ...sync, state: now }, move)) {
       triggerMobileFeedback("wrong");
     }
   };
@@ -337,12 +349,18 @@ function GameRoom({ id }: { id: string }) {
           ? `  ${ratingChange[c].after} (${ratingChange[c].after >= ratingChange[c].before ? "+" : ""}${Math.round(ratingChange[c].after - ratingChange[c].before)})`
           : ""}
       </Text>
-      <Text style={styles.clock}>{formatClock(c === "w" ? whiteMs : blackMs)}</Text>
+      <Countdown
+        sync={sync}
+        ms={c === "w" ? state.whiteTimeMs : state.blackTimeMs}
+        running={clockSide === c}
+        style={styles.clock}
+      />
     </View>
   );
   const pocket = (c: Color) =>
     pockets && (
       <MobilePocket
+        color={c}
         counts={c === "w" ? pockets.white : pockets.black}
         selected={c === role ? dropRole : null}
         onSelect={c === role && myTurn ? setDropRole : undefined}
@@ -362,13 +380,19 @@ function GameRoom({ id }: { id: string }) {
             : state.status === "WAITING"
               ? `Waiting for an opponent${inviteCode ? ` • Code ${inviteCode}` : ""}`
               : opponentAway
-                ? `Opponent disconnected. ${Math.ceil(graceMs / 1000)}s left to come back`
+                ? "Opponent disconnected."
                 : sync.firstMoveMsLeft && state.moves.length === 0
-                  ? `${myTurn ? "Your move" : "Waiting for White"} • ${Math.ceil(firstMoveMs / 1000)}s to play the first move`
+                  ? myTurn
+                    ? "Your move"
+                    : "Waiting for White"
                   : `${myTurn ? "Your move" : `${state.turn === "w" ? "White" : "Black"} to move`} • ${VARIANT_META[state.variant].label}`;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       {playerBar(top)}
       {pocket(top)}
       <MobileBoard
@@ -387,8 +411,24 @@ function GameRoom({ id }: { id: string }) {
       {pocket(bottom)}
       {playerBar(bottom)}
 
+      {state.moves.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <Text style={styles.moveList}>
+            {state.moves
+              .slice(-24)
+              .map((m) => `${m.color === "w" ? `${m.moveNumber}. ` : ""}${m.san}`)
+              .join("  ")}
+          </Text>
+        </ScrollView>
+      )}
+
       <View style={styles.statusCard}>
         <Text style={styles.statusText}>{status}</Text>
+        {online && !notice && opponentAway ? (
+          <Countdown sync={opponent} ms={opponent.graceMsLeft ?? 60_000} running format={graceText} style={styles.statusText} />
+        ) : online && !notice && live && sync.firstMoveMsLeft && state.moves.length === 0 ? (
+          <Countdown sync={sync} ms={sync.firstMoveMsLeft} running format={firstMoveText} style={styles.statusText} />
+        ) : null}
       </View>
 
       {premove && (
@@ -480,6 +520,10 @@ function GameRoom({ id }: { id: string }) {
         )}
       </View>
 
+      {state.status !== "WAITING" && (
+        <GameChat gameId={state.id} sender={me.playerName} initial={chat} />
+      )}
+
       <MobileFormatRulesAndGuide
         formatId={state.variant}
         triggerEvent={state.inCheck ? "check" : state.moves.length > 0 ? "move_played" : "turn_start"}
@@ -554,6 +598,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   statusText: { color: "#cbd5e1", fontSize: 12, fontWeight: "600" },
+  moveList: { color: "#cbd5e1", fontSize: 13, paddingVertical: 2 },
   actionsRow: { flexDirection: "row", gap: 10 },
   highlightBtn: { backgroundColor: "#fbbf24" },
   highlightText: { color: "#090d16", fontWeight: "800" },

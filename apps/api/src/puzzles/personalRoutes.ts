@@ -4,39 +4,6 @@ import { db } from "../db/index.js";
 import { personalPuzzles } from "../db/schema.js";
 import { getAuthUser } from "../lib/auth.js";
 
-export async function ensurePersonalPuzzlesTableExist(): Promise<void> {
-  if (!db) return;
-  try {
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS personal_puzzles (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        source_game_id text,
-        source_label text NOT NULL,
-        ply integer NOT NULL DEFAULT 0,
-        title text NOT NULL,
-        theme text NOT NULL DEFAULT 'tactic',
-        difficulty text NOT NULL DEFAULT 'INTERMEDIATE',
-        rating integer NOT NULL DEFAULT 1400,
-        fen text NOT NULL,
-        played_san text NOT NULL,
-        solution_uci jsonb NOT NULL,
-        solution_san jsonb NOT NULL,
-        eval_gap_cp integer NOT NULL DEFAULT 0,
-        explanation text NOT NULL,
-        attempts integer NOT NULL DEFAULT 0,
-        solved_count integer NOT NULL DEFAULT 0,
-        last_solved_at timestamp,
-        created_at timestamp NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS personal_puzzles_user_idx ON personal_puzzles (user_id);
-      CREATE INDEX IF NOT EXISTS personal_puzzles_user_fen_idx ON personal_puzzles (user_id, fen);
-    `);
-  } catch (err) {
-    console.warn("[puzzles] ensurePersonalPuzzlesTableExist:", err instanceof Error ? err.message : err);
-  }
-}
-
 interface IncomingPersonalPuzzle {
   sourceGameId?: string | null;
   sourceLabel: string;

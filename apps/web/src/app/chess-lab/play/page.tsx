@@ -157,7 +157,7 @@ export default function ChessLabPlayPage() {
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="space-y-4 lg:col-span-6">
         <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center flex-wrap justify-between gap-2">
             <span className="text-xs font-black text-white">
               {thinking ? (
                 <span className="inline-flex items-center gap-1.5 text-cyan-300">
@@ -171,7 +171,7 @@ export default function ChessLabPlayPage() {
                 "Waiting for AI"
               )}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={handleTakeback}

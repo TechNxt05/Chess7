@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { ServerStatus } from "../../src/components/ServerStatus";
 import { useMobileAuth } from "../../src/context/AuthContext";
 import { apiFetch } from "../../src/lib/api";
 import { useMobileIdentity } from "../../src/lib/guest";
@@ -29,7 +30,8 @@ export default function HomeTab() {
   } | null>(null);
   const autoOpenedGameRef = useRef<string | null>(null);
 
-  useEffect(() => {
+  // Checked each time the tab opens, so a finished game does not stay listed as live.
+  useFocusEffect(useCallback(() => {
     if (!ready) return;
     let cancelled = false;
     void apiFetch<{
@@ -52,10 +54,16 @@ export default function HomeTab() {
     return () => {
       cancelled = true;
     };
-  }, [ready, guestId, user?.id, router]);
+    // user?.id: signing in or out changes whose game this is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, guestId, user?.id, router]));
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.brandRow}>
         <Image
           source={require("../../assets/chess7-logo.jpg")}
@@ -68,6 +76,8 @@ export default function HomeTab() {
           </Text>
         </View>
       </View>
+
+      <ServerStatus />
 
       {activeGame && (
         <TouchableOpacity
@@ -90,7 +100,7 @@ export default function HomeTab() {
             <TouchableOpacity
               key={item.tc}
               style={styles.tile}
-              onPress={() => router.push({ pathname: "/play", params: { tc: item.tc } })}
+              onPress={() => router.push({ pathname: "/play", params: item.tc.includes("+") ? { tc: item.tc } : {} })}
             >
               <Text style={styles.tileTc}>{item.tc}</Text>
               <Text style={styles.tileLabel}>{item.label}</Text>
@@ -110,7 +120,7 @@ export default function HomeTab() {
           {[
             { route: "/hand-brain", title: "Hand & Brain", sub: "2v2 Team Mode" },
             { route: "/bughouse", title: "Bughouse", sub: "2v2 Dual-Board" },
-            { route: "/repertoires", title: "Repertoires", sub: "SM-2 Recall" },
+            { route: "/repertoires", title: "Repertoires", sub: "Opening Drills" },
             { route: "/endgames", title: "Endgames", sub: "Syzygy Drills" },
             { route: "/vision", title: "Vision", sub: "Blind & Fog" },
             { route: "/tournaments", title: "Tournaments", sub: "Arena / Swiss" },

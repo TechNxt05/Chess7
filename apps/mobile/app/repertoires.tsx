@@ -132,7 +132,11 @@ export default function MobileRepertoiresScreen() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>SM-2 Opening Repertoires</Text>
       {error && <Text style={styles.err}>{error}</Text>}
 

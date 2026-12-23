@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Image, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import {
   getFilteredLegalDestsForPieceType,
@@ -11,7 +11,10 @@ import { MobileBoard } from "../../src/components/MobileBoard";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
 import { WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
-import { formatClock, useCountdown } from "../../src/lib/useClock";
+import { Countdown } from "../../src/components/Countdown";
+import { useKeepAwake } from "expo-keep-awake";
+import { useMobileAuth } from "../../src/context/AuthContext";
+import { getPieceImages } from "../../src/lib/pieceAssets";
 import { useTeamRoom } from "../../src/lib/useTeamPlay";
 
 interface SeatPlayer {
@@ -38,17 +41,19 @@ interface HandBrainRoomState {
   resultReason: string | null;
 }
 
-const PIECE_BTNS: Array<{ type: HandBrainPieceType; icon: string; label: string }> = [
-  { type: "p", icon: "♙", label: "Pawn" },
-  { type: "n", icon: "♘", label: "Knight" },
-  { type: "b", icon: "♗", label: "Bishop" },
-  { type: "r", icon: "♖", label: "Rook" },
-  { type: "q", icon: "♕", label: "Queen" },
-  { type: "k", icon: "♔", label: "King" },
+const PIECE_BTNS: Array<{ type: HandBrainPieceType; label: string }> = [
+  { type: "p", label: "Pawn" },
+  { type: "n", label: "Knight" },
+  { type: "b", label: "Bishop" },
+  { type: "r", label: "Rook" },
+  { type: "q", label: "Queen" },
+  { type: "k", label: "King" },
 ];
 
 export default function MobileHandBrainRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  useKeepAwake();
+  const images = getPieceImages(useMobileAuth().preferredPieceSet);
   const [confirmResign, setConfirmResign] = useState(false);
   const { room, notFound, online, error, playerId, emit } = useTeamRoom<HandBrainRoomState>(
     "hb",
@@ -58,8 +63,6 @@ export default function MobileHandBrainRoomScreen() {
     }
   );
   const live = room?.status === "LIVE" && online;
-  const whiteMs = useCountdown(room, room?.whiteTimeMs ?? 0, live && room?.turn === "w");
-  const blackMs = useCountdown(room, room?.blackTimeMs ?? 0, live && room?.turn === "b");
 
   const mySeat = useMemo<HandBrainSeatKey | null>(() => {
     if (!room || !playerId) return null;
@@ -98,13 +101,115 @@ export default function MobileHandBrainRoomScreen() {
     );
   }
 
+  const teamBar = (color: "w" | "b") => (
+    <View style={styles.clockBar}>
+      <Text style={styles.sub}>
+        {color === "w" ? "White" : "Black"}: {room.seats[`${color}Brain`]?.name ?? "Open"} &amp;{" "}
+        {room.seats[`${color}Hand`]?.name ?? "Open"}
+      </Text>
+      <Countdown
+        sync={room}
+        ms={color === "w" ? room.whiteTimeMs : room.blackTimeMs}
+        running={live && room.turn === color}
+        style={styles.clock}
+      />
+    </View>
+  );
+
+  const seats = (
+    <View style={styles.seatsBox}>
+      <Text style={styles.section}>4-PLAYER SEATS</Text>
+      <View style={styles.seatsGrid}>
+        {(
+          [
+            { key: "wBrain", label: "W Brain" },
+            { key: "wHand", label: "W Hand" },
+            { key: "bBrain", label: "B Brain" },
+            { key: "bHand", label: "B Hand" },
+          ] as const
+        ).map((s) => {
+          const occ = room.seats[s.key];
+          const isMine = occ?.playerId === playerId;
+          return (
+            <View key={s.key} style={[styles.seatCard, isMine && styles.seatMine]}>
+              <Text style={styles.seatRole}>{s.label}</Text>
+              <Text style={styles.seatName} numberOfLines={1}>
+                {occ ? occ.name : "Open"}
+              </Text>
+              {room.status === "WAITING" && !isMine && (!occ || occ.isBot) && (
+                <TouchableOpacity
+                  style={styles.claimBtn}
+                  onPress={() =>
+                    emit("claim_seat", { seat: s.key })
+                  }
+                >
+                  <Text style={styles.claimText}>Claim</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })}
+      </View>
+
+      {room.status === "WAITING" && (
+        <View style={styles.row}>
+          <TouchableOpacity
+            style={[styles.btnSec, { flex: 1 }]}
+            onPress={() => emit("fill_bots")}
+          >
+            <Text style={styles.btnSecText}>Fill Bots</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.btnPrim, { flex: 1 }]}
+            onPress={() => emit("start")}
+          >
+            <Text style={styles.btnPrimText}>Start Match</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {room.status === "LIVE" && mySeat && (
+        <TouchableOpacity
+          style={styles.btnSec}
+          onPress={() => {
+            if (confirmResign) emit("resign");
+            setConfirmResign(!confirmResign);
+          }}
+        >
+          <Text style={styles.btnSecText}>{confirmResign ? "Tap again to resign for your team" : "Resign"}</Text>
+        </TouchableOpacity>
+      )}
+
+      {room.status === "COMPLETED" && (
+        <View style={styles.row}>
+          <TouchableOpacity
+            style={[styles.btnPrim, { flex: 1 }]}
+            onPress={() => emit("rematch", { swapRoles: false })}
+          >
+            <Text style={styles.btnPrimText}>Rematch ({room.result})</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.btnSec, { flex: 1 }]}
+            onPress={() => emit("rematch", { swapRoles: true })}
+          >
+            <Text style={styles.btnSecText}>Swap Roles</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.topBar}>
         <View>
           <Text style={styles.title}>Hand &amp; Brain • Code {room.inviteCode}</Text>
           <Text style={styles.sub}>
-            {mySeat ? `Seat: ${mySeat}` : "Spectating — claim a seat below"}
+            {mySeat ? `Seat: ${mySeat}` : "Spectating — claim a seat"}
           </Text>
         </View>
         <TouchableOpacity
@@ -121,38 +226,9 @@ export default function MobileHandBrainRoomScreen() {
 
       {!online && <Text style={styles.err}>Connection lost. Reconnecting...</Text>}
       {error && <Text style={styles.err}>{error}</Text>}
-      <MobileFormatRulesAndGuide
-        formatId="handbrain"
-        triggerEvent={
-          room.moves.length > 0
-            ? "move_played"
-            : room.phase === "HAND"
-              ? "brain_picked"
-              : room.status === "LIVE"
-                ? "turn_start"
-                : null
-        }
-        liveCoachTip={
-          room.status === "LIVE"
-            ? isMyBrainTurn
-              ? "Your turn as Brain! Pick which piece type your Hand teammate must move."
-              : room.phase === "BRAIN" && room.turn === myColor
-                ? "Now your Brain teammate is choosing which piece type you must move..."
-                : isMyHandTurn && room.selectedPieceType
-                  ? `Your Brain called ${HAND_BRAIN_PIECE_LABELS[room.selectedPieceType]}! Only your ${HAND_BRAIN_PIECE_LABELS[room.selectedPieceType]}s can move.`
-                  : room.phase === "HAND" && room.turn === myColor
-                    ? "Now it's your Hand teammate's turn to play the move you called!"
-                    : null
-            : null
-        }
-      />
-
-      <View style={styles.clockBar}>
-        <Text style={styles.sub}>
-          Black: {room.seats.bBrain?.name ?? "Open"} &amp; {room.seats.bHand?.name ?? "Open"}
-        </Text>
-        <Text style={styles.clock}>{formatClock(blackMs)}</Text>
-      </View>
+      {/* Before and after a match the next step is here, so it must not hide below the board. */}
+      {room.status !== "LIVE" && seats}
+      {teamBar(myColor === "w" ? "b" : "w")}
 
       <MobileBoard
         fen={room.fen}
@@ -169,12 +245,7 @@ export default function MobileHandBrainRoomScreen() {
         }
       />
 
-      <View style={styles.clockBar}>
-        <Text style={styles.sub}>
-          White: {room.seats.wBrain?.name ?? "Open"} &amp; {room.seats.wHand?.name ?? "Open"}
-        </Text>
-        <Text style={styles.clock}>{formatClock(whiteMs)}</Text>
-      </View>
+      {teamBar(myColor)}
 
       {room.status === "LIVE" && (
         <View style={styles.brainCard}>
@@ -205,7 +276,7 @@ export default function MobileHandBrainRoomScreen() {
                     !enabled && !selected && { opacity: 0.4 },
                   ]}
                 >
-                  <Text style={styles.pieceIcon}>{b.icon}</Text>
+                  <Image source={images[`${myColor}${b.type}`]} style={{ width: 34, height: 34 }} />
                   <Text style={[styles.pieceLabel, selected && { color: "#090d16" }]}>{b.label}</Text>
                 </TouchableOpacity>
               );
@@ -214,87 +285,33 @@ export default function MobileHandBrainRoomScreen() {
         </View>
       )}
 
-      {/* 4-Seat Lobby Controls */}
-      <View style={styles.seatsBox}>
-        <Text style={styles.section}>4-PLAYER SEATS</Text>
-        <View style={styles.seatsGrid}>
-          {(
-            [
-              { key: "wBrain", label: "W Brain" },
-              { key: "wHand", label: "W Hand" },
-              { key: "bBrain", label: "B Brain" },
-              { key: "bHand", label: "B Hand" },
-            ] as const
-          ).map((s) => {
-            const occ = room.seats[s.key];
-            const isMine = occ?.playerId === playerId;
-            return (
-              <View key={s.key} style={[styles.seatCard, isMine && styles.seatMine]}>
-                <Text style={styles.seatRole}>{s.label}</Text>
-                <Text style={styles.seatName} numberOfLines={1}>
-                  {occ ? occ.name : "Open"}
-                </Text>
-                {room.status === "WAITING" && !isMine && (!occ || occ.isBot) && (
-                  <TouchableOpacity
-                    style={styles.claimBtn}
-                    onPress={() =>
-                      emit("claim_seat", { seat: s.key })
-                    }
-                  >
-                    <Text style={styles.claimText}>Claim</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            );
-          })}
-        </View>
+      <MobileFormatRulesAndGuide
+        formatId="handbrain"
+        triggerEvent={
+          room.moves.length > 0
+            ? "move_played"
+            : room.phase === "HAND"
+              ? "brain_picked"
+              : room.status === "LIVE"
+                ? "turn_start"
+                : null
+        }
+        liveCoachTip={
+          room.status === "LIVE"
+            ? isMyBrainTurn
+              ? "Your turn as Brain! Pick which piece type your Hand teammate must move."
+              : room.phase === "BRAIN" && room.turn === myColor
+                ? "Now your Brain teammate is choosing which piece type you must move..."
+                : isMyHandTurn && room.selectedPieceType
+                  ? `Your Brain called ${HAND_BRAIN_PIECE_LABELS[room.selectedPieceType]}! Only your ${HAND_BRAIN_PIECE_LABELS[room.selectedPieceType]}s can move.`
+                  : room.phase === "HAND" && room.turn === myColor
+                    ? "Now it's your Hand teammate's turn to play the move you called!"
+                    : null
+            : null
+        }
+      />
 
-        {room.status === "WAITING" && (
-          <View style={styles.row}>
-            <TouchableOpacity
-              style={[styles.btnSec, { flex: 1 }]}
-              onPress={() => emit("fill_bots")}
-            >
-              <Text style={styles.btnSecText}>Fill Bots</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.btnPrim, { flex: 1 }]}
-              onPress={() => emit("start")}
-            >
-              <Text style={styles.btnPrimText}>Start Match</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {room.status === "LIVE" && mySeat && (
-          <TouchableOpacity
-            style={styles.btnSec}
-            onPress={() => {
-              if (confirmResign) emit("resign");
-              setConfirmResign(!confirmResign);
-            }}
-          >
-            <Text style={styles.btnSecText}>{confirmResign ? "Tap again to resign for your team" : "Resign"}</Text>
-          </TouchableOpacity>
-        )}
-
-        {room.status === "COMPLETED" && (
-          <View style={styles.row}>
-            <TouchableOpacity
-              style={[styles.btnPrim, { flex: 1 }]}
-              onPress={() => emit("rematch", { swapRoles: false })}
-            >
-              <Text style={styles.btnPrimText}>Rematch ({room.result})</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.btnSec, { flex: 1 }]}
-              onPress={() => emit("rematch", { swapRoles: true })}
-            >
-              <Text style={styles.btnSecText}>Swap Roles</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
+      {room.status === "LIVE" && seats}
     </ScrollView>
   );
 }
@@ -338,7 +355,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   pieceBtnSelected: { backgroundColor: "#fbbf24", borderColor: "#fbbf24" },
-  pieceIcon: { fontSize: 22, color: "#f8fafc" },
   pieceLabel: { fontSize: 11, color: "#cbd5e1", fontWeight: "800" },
   seatsBox: {
     backgroundColor: "#111722",

@@ -6,91 +6,71 @@ import { usePathname } from "next/navigation";
 import {
   Brain,
   ChevronDown,
-  Compass,
   FlaskConical,
   LogIn,
   LogOut,
+  Menu,
   Palette,
   Puzzle,
   Swords,
-  Trophy,
+  User,
   Users,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { usePresence } from "@/components/PresenceAndInvitesProvider";
-
-interface NavDropdownItem {
-  href: string;
-  label: string;
-  desc?: string;
-}
+import {
+  isActivePath,
+  LAB_GROUPS,
+  LAB_HOME,
+  PLAY_ITEMS,
+  REVIEW_ITEMS,
+  TRAIN_ITEMS,
+  type NavGroup,
+} from "@/lib/navigation";
 
 const DROPDOWN_MENUS: Array<{
   id: string;
   label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: LucideIcon;
   isLab?: boolean;
-  items: NavDropdownItem[];
+  groups: NavGroup[];
 }> = [
-  {
-    id: "play",
-    label: "Play",
-    href: "/play",
-    icon: Swords,
-    items: [
-      { href: "/play", label: "Online & Bots", desc: "Matchmaking, 9 variants & Stockfish bots" },
-      { href: "/hand-brain", label: "Hand & Brain (2v2)", desc: "Team chess: Brain picks piece, Hand moves" },
-      { href: "/bughouse", label: "Bughouse (2v2 Dual-Board)", desc: "Captures transfer to your partner's pocket" },
-      { href: "/friends", label: "Friends & Invites", desc: "Challenge friends & share links" },
-      { href: "/tournaments", label: "Tournaments", desc: "Swiss, Arena & Round-Robin" },
-    ],
-  },
+  { id: "play", label: "Play", icon: Swords, groups: [{ id: "play", label: "", items: PLAY_ITEMS }] },
+  { id: "train", label: "Train", icon: Puzzle, groups: [{ id: "train", label: "", items: TRAIN_ITEMS }] },
+  { id: "review", label: "Review", icon: Brain, groups: [{ id: "review", label: "", items: REVIEW_ITEMS }] },
   {
     id: "lab",
     label: "Chess Lab",
-    href: "/chess-lab",
     icon: FlaskConical,
     isLab: true,
-    items: [
-      { href: "/chess-lab", label: "Lab Overview", desc: "Model registry & health" },
-      { href: "/chess-lab/compare", label: "Compare AIs", desc: "Multi-model consensus & arrows" },
-      { href: "/chess-lab/debate", label: "AI Debate Arena", desc: "3-round cross-model deliberation" },
-      { href: "/chess-lab/play", label: "Play Against AI", desc: "Challenge lab models" },
-      { href: "/chess-lab/battles", label: "AI Battles", desc: "Live AI-vs-AI matches" },
-      { href: "/chess-lab/scenarios", label: "Hypotheticals (8×8–16×16)", desc: "4 Queens vs 20 Pawns & custom boards" },
-      { href: "/chess-lab/benchmarks", label: "Benchmarks", desc: "Suites & CSV/JSON export" },
-      { href: "/chess-lab/hybrid", label: "Hybrid AI", desc: "Blunder-shielded orchestrator" },
-      { href: "/chess-lab/explorer", label: "Explorer & Coach", desc: "Grounded LLM coaching" },
-      { href: "/chess-lab/settings", label: "AI Config", desc: "Provider & worker status" },
-    ],
+    groups: [{ id: "lab-home", label: "", items: [LAB_HOME] }, ...LAB_GROUPS],
   },
+];
+
+/** The phone menu shows everything, including what the desktop bar shows as separate buttons. */
+const MOBILE_MENU: NavGroup[] = [
+  { id: "play", label: "Play", items: PLAY_ITEMS },
+  { id: "train", label: "Train", items: TRAIN_ITEMS },
+  { id: "review", label: "Review", items: REVIEW_ITEMS },
+  { id: "lab", label: "Chess Lab", items: [LAB_HOME, ...LAB_GROUPS.flatMap((g) => g.items)] },
   {
-    id: "study",
-    label: "Study",
-    href: "/analysis",
-    icon: Brain,
+    id: "you",
+    label: "You",
     items: [
-      { href: "/analysis", label: "Analysis Studio", desc: "Stockfish 19 + Lichess + AI Coach" },
-      { href: "/guess-master", label: "Guess the Master Move", desc: "Play famous GM games move-by-move" },
-      { href: "/repertoires", label: "Repertoire Trainer", desc: "SM-2 spaced-repetition opening drill" },
-      { href: "/prep", label: "Opponent Prep", desc: "Public/PGN scouting vs Master DB" },
-      { href: "/dna", label: "Chess DNA & Clones", desc: "Personal style profile & Clone Bots" },
-      { href: "/vision", label: "Blindfold & Fog", desc: "Visualization, Fog-of-War & drills" },
-      { href: "/puzzles", label: "Tactical Puzzles", desc: "Library, Rush, Survival & Speedrun" },
-      { href: "/learn", label: "Mastery Academy", desc: "ECO openings & endgame drills" },
-      { href: "/endgames", label: "Endgame University", desc: "Syzygy 7-piece & Stockfish drills" },
-      { href: "/themes", label: "Themes & 3D Pieces", desc: "App, board & 3D character sets" },
+      { href: "/friends", label: "Friends", desc: "", icon: Users },
+      { href: "/themes", label: "Themes", desc: "", icon: Palette },
+      { href: "/profile", label: "Profile", desc: "", icon: User },
     ],
   },
 ];
 
 const MOBILE_TABS = [
   { href: "/play", label: "Play", icon: Swords },
-  { href: "/chess-lab", label: "Chess Lab", icon: FlaskConical },
   { href: "/puzzles", label: "Puzzles", icon: Puzzle },
   { href: "/analysis", label: "Analysis", icon: Brain },
-  { href: "/themes", label: "Themes", icon: Palette },
+  { href: "/chess-lab", label: "Chess Lab", icon: FlaskConical },
 ];
 
 export function Navbar() {
@@ -98,6 +78,7 @@ export function Navbar() {
   const { user, pendingFriendCount, logout } = useAuth();
   const { onlineCount } = usePresence();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <>
@@ -118,9 +99,7 @@ export function Navbar() {
           <nav className="hidden items-center gap-1 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-1 md:flex">
             {DROPDOWN_MENUS.map((menu) => {
               const Icon = menu.icon;
-              const active =
-                pathname?.startsWith(menu.href) ||
-                menu.items.some((it) => pathname?.startsWith(it.href));
+              const active = menu.groups.some((g) => g.items.some((it) => isActivePath(pathname, it.href)));
               const isOpen = openMenu === menu.id;
               return (
                 <div
@@ -131,6 +110,7 @@ export function Navbar() {
                 >
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setOpenMenu(isOpen ? null : menu.id)}
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                       active
@@ -149,23 +129,30 @@ export function Navbar() {
 
                   {isOpen && (
                     <div className="absolute left-0 top-full z-50 w-64 pt-1.5">
-                      <div className="rounded-2xl border border-white/15 bg-[#0e1526] p-1.5 shadow-2xl">
-                        {menu.items.map((item) => (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            onClick={() => setOpenMenu(null)}
-                            className={`block rounded-xl px-3 py-2 transition ${
-                              pathname === item.href
-                                ? "bg-amber-400/15 text-amber-300"
-                                : "text-slate-200 hover:bg-white/[0.07]"
-                            }`}
-                          >
-                            <div className="text-xs font-bold">{item.label}</div>
-                            {item.desc && (
-                              <div className="text-[10px] text-slate-400">{item.desc}</div>
+                      <div className="max-h-[calc(100vh-80px)] overflow-y-auto rounded-2xl border border-white/15 bg-[#0e1526] p-1.5 shadow-2xl">
+                        {menu.groups.map((group) => (
+                          <div key={group.id}>
+                            {group.label && (
+                              <div className="px-3 pb-0.5 pt-2 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                {group.label}
+                              </div>
                             )}
-                          </Link>
+                            {group.items.map((item) => (
+                              <Link
+                                key={item.href}
+                                href={item.href}
+                                onClick={() => setOpenMenu(null)}
+                                className={`block rounded-xl px-3 ${menu.isLab ? "py-1" : "py-2"} transition ${
+                                  pathname === item.href
+                                    ? "bg-amber-400/15 text-amber-300"
+                                    : "text-slate-200 hover:bg-white/[0.07]"
+                                }`}
+                              >
+                                <div className="text-xs font-bold">{item.label}</div>
+                                <div className="text-[10px] text-slate-400">{item.desc}</div>
+                              </Link>
+                            ))}
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -249,12 +236,50 @@ export function Navbar() {
         </div>
       </header>
 
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#090d16] p-4 pb-24 md:hidden" role="dialog" aria-label="Menu">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-lg font-black text-white">Menu</span>
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-xl border border-white/15 p-2 text-slate-200"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          {MOBILE_MENU.map((group) => (
+            <section key={group.id} className="mb-4">
+              <h2 className="mb-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400">{group.label}</h2>
+              <div className="grid grid-cols-2 gap-2">
+                {group.items.map(({ href, label, icon: Icon }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
+                      pathname === href
+                        ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                        : "border-white/10 bg-white/[0.04] text-slate-200"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
       {/* Mobile Fixed Bottom Navigation Bar */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 backdrop-blur md:hidden">
         <div className="grid grid-cols-5">
           {MOBILE_TABS.map((item) => {
             const Icon = item.icon;
-            const active = pathname?.startsWith(item.href);
+            const active = isActivePath(pathname, item.href);
             return (
               <Link
                 key={item.href}
@@ -268,6 +293,17 @@ export function Navbar() {
               </Link>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-slate-400 transition hover:text-white"
+          >
+            <Menu className="h-4 w-4" />
+            <span>Menu</span>
+            {user && pendingFriendCount > 0 && (
+              <span className="absolute right-4 top-2 h-2 w-2 rounded-full bg-emerald-400" />
+            )}
+          </button>
         </div>
       </nav>
     </>

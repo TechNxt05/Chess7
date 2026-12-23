@@ -50,26 +50,6 @@ interface Tournament {
 const FORMATS: readonly TournamentFormat[] = ["SWISS", "ARENA", "ROUND_ROBIN"];
 const MAX_PLAYERS = 64;
 
-export async function ensureTournamentGamesTableExist(): Promise<void> {
-  if (!db) return;
-  try {
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS tournament_games (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        tournament_id uuid NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
-        round integer NOT NULL,
-        game_id text,
-        white_player_id uuid NOT NULL,
-        black_player_id uuid,
-        result text NOT NULL DEFAULT '*'
-      );
-      CREATE INDEX IF NOT EXISTS tournament_games_tournament_idx ON tournament_games (tournament_id);
-    `);
-  } catch (err) {
-    console.warn("[tournaments] ensureTournamentGamesTableExist:", err instanceof Error ? err.message : err);
-  }
-}
-
 export function registerTournamentRoutes(
   app: FastifyInstance,
   io: Server,

@@ -33,7 +33,11 @@ export default function MobileBughouseLobbyScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Bughouse Chess (2v2 Dual-Board)</Text>
       <Text style={styles.sub}>
         Captures transfer to your partner&apos;s pocket on the other board. Drop pieces to win!

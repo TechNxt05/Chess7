@@ -36,7 +36,11 @@ export default function MobileHandBrainLobbyScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Hand &amp; Brain (2v2)</Text>
       <Text style={styles.sub}>
         Brain picks the piece type; only those pieces highlight for the Hand to move.

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Socket } from "socket.io-client";
 
-// Needs an empty, disposable Postgres with the schema pushed. Never point it at real data.
+// Needs a disposable Postgres; the migrations create the tables. Never point it at real data.
 const url = process.env.TEST_DATABASE_URL;
 if (url) {
   if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database");
@@ -16,7 +16,10 @@ describe.skipIf(!url)("with a database", async () => {
     srv = await startServer();
     await srv.bootstrap({ seedPuzzles: false });
   };
-  beforeAll(boot, 30_000);
+  beforeAll(async () => {
+    await (await import("../src/db/migrate.js")).runMigrations();
+    await boot();
+  }, 30_000);
   afterAll(() => srv.stop());
 
   const run = Date.now().toString(36);

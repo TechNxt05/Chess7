@@ -1,5 +1,9 @@
 import { createApp } from "./app.js";
 import { closeDb } from "./db/index.js";
+import { runMigrations } from "./db/migrate.js";
+
+// Before anything is served: if this fails the new version does not start, and the host keeps the old one.
+await runMigrations();
 
 const { app, io, service, bootstrap } = await createApp();
 

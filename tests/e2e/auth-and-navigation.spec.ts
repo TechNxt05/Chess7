@@ -50,3 +50,20 @@ test.describe("Auth, Guest Session & Mobile Layout Regression", () => {
     }
   });
 });
+
+test("menus reach every section, and unknown pages explain themselves", async ({ page, isMobile }) => {
+  test.setTimeout(90_000);
+  await page.goto("/chess-lab/battles");
+  const lab = page.getByRole("navigation", { name: "Chess Lab" });
+  await lab.getByRole("link", { name: "Results" }).click();
+  await expect(page).toHaveURL(/chess-lab\/leaderboard/, { timeout: 30_000 });
+  await expect(lab.getByRole("link", { name: "Benchmarks" })).toBeVisible();
+
+  if (isMobile) await page.getByRole("button", { name: "Menu", exact: true }).click();
+  else await page.getByRole("button", { name: "Train" }).click();
+  await page.getByRole("link", { name: /Opening Repertoires/ }).first().click();
+  await expect(page).toHaveURL(/repertoires/, { timeout: 30_000 });
+
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+});

@@ -86,48 +86,6 @@ export function convertEase(
     : Math.max(1.3, Math.min(9.5, 5 - (value - 2.5) * 5));
 }
 
-export async function ensureRepertoireTablesExist(): Promise<void> {
-  if (!db) return;
-  try {
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS repertoires (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        name text NOT NULL,
-        side text NOT NULL,
-        tree_json jsonb NOT NULL,
-        pgn text NOT NULL,
-        created_at timestamp NOT NULL DEFAULT now(),
-        updated_at timestamp NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS repertoires_user_idx ON repertoires (user_id);
-
-      CREATE TABLE IF NOT EXISTS repertoire_cards (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        repertoire_id uuid NOT NULL REFERENCES repertoires(id) ON DELETE CASCADE,
-        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        node_id text NOT NULL,
-        fen_before text NOT NULL,
-        expected_uci text NOT NULL,
-        expected_san text NOT NULL,
-        line_label text NOT NULL,
-        repetitions integer NOT NULL DEFAULT 0,
-        interval_days real NOT NULL DEFAULT 0,
-        ease_factor real NOT NULL DEFAULT 2.5,
-        lapses integer NOT NULL DEFAULT 0,
-        last_correct boolean,
-        due_at timestamp NOT NULL DEFAULT now(),
-        last_reviewed_at timestamp
-      );
-      ALTER TABLE repertoire_cards ADD COLUMN IF NOT EXISTS scheduler text NOT NULL DEFAULT 'FSRS';
-      CREATE INDEX IF NOT EXISTS repertoire_cards_rep_due_idx ON repertoire_cards (repertoire_id, due_at);
-      CREATE INDEX IF NOT EXISTS repertoire_cards_user_idx ON repertoire_cards (user_id);
-    `);
-  } catch (err) {
-    console.warn("[repertoires] ensureRepertoireTablesExist:", err instanceof Error ? err.message : err);
-  }
-}
-
 export async function registerRepertoireRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/repertoires", async (req, reply) => {
     const auth = getAuthUser(req);

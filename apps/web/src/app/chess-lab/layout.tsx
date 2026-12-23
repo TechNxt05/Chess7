@@ -3,41 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CHESS_LAB_SECTION_INFO } from "@chess7/chess-engine";
-import {
-  Activity,
-  Bot,
-  Cpu,
-  FlaskConical,
-  GitCompare,
-  Layers,
-  MessageSquareCode,
-  Microscope,
-  Settings,
-  Sparkles,
-  Swords,
-  Trophy,
-} from "lucide-react";
-
-const LAB_NAV_ITEMS = [
-  { href: "/chess-lab", label: "Lab Overview", icon: FlaskConical, exact: true },
-  { href: "/chess-lab/play", label: "Play AI", icon: Bot },
-  { href: "/chess-lab/compare", label: "Compare", icon: GitCompare },
-  { href: "/chess-lab/debate", label: "AI Debate", icon: MessageSquareCode },
-  { href: "/chess-lab/battles", label: "AI Battles", icon: Swords },
-  { href: "/chess-lab/scenarios", label: "Hypotheticals", icon: Sparkles },
-  { href: "/chess-lab/tournaments", label: "Tournaments", icon: Trophy },
-  { href: "/chess-lab/explorer", label: "Explorer", icon: Microscope },
-  { href: "/chess-lab/disagreements", label: "Disagreements", icon: Activity },
-  { href: "/chess-lab/benchmarks", label: "Benchmarks", icon: Cpu },
-  { href: "/chess-lab/hybrid", label: "Hybrid AI", icon: Layers },
-  { href: "/chess-lab/leaderboard", label: "Leaderboard", icon: Sparkles },
-  { href: "/chess-lab/settings", label: "AI Config", icon: Settings },
-];
+import { FlaskConical } from "lucide-react";
+import { isActivePath, LAB_GROUPS, LAB_HOME } from "@/lib/navigation";
 
 export default function ChessLabLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const slug = pathname?.replace(/^\/chess-lab\/?/, "").split("/")[0] || "overview";
   const sectionInfo = CHESS_LAB_SECTION_INFO[slug] ?? CHESS_LAB_SECTION_INFO.overview;
+
+  const group = LAB_GROUPS.find((g) => g.items.some((it) => isActivePath(pathname, it.href)));
+  const tabs = [
+    { id: "overview", label: LAB_HOME.label, href: LAB_HOME.href, active: pathname === LAB_HOME.href },
+    ...LAB_GROUPS.map((g) => ({ id: g.id, label: g.label, href: g.items[0]!.href, active: g === group })),
+  ];
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -63,25 +41,38 @@ export default function ChessLabLayout({ children }: { children: React.ReactNode
           </div>
         </div>
 
-        <nav className="mt-4 flex flex-wrap gap-1.5 border-t border-white/[0.08] pt-3">
-          {LAB_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = item.exact ? pathname === item.href : pathname?.startsWith(item.href);
-            return (
+        <nav className="mt-4 space-y-2 border-t border-white/[0.08] pt-3" aria-label="Chess Lab">
+          <div className="flex gap-1 overflow-x-auto">
+            {tabs.map((tab) => (
               <Link
-                key={item.href}
-                href={item.href}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-                  active
-                    ? "bg-cyan-400 text-slate-950 shadow-sm shadow-cyan-400/20"
-                    : "border border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                key={tab.id}
+                href={tab.href}
+                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-black transition ${
+                  tab.active ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:bg-white/[0.08] hover:text-white"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                {item.label}
+                {tab.label}
               </Link>
-            );
-          })}
+            ))}
+          </div>
+          {group && group.items.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {group.items.map(({ href, label, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                    isActivePath(pathname, href)
+                      ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
+                      : "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </Link>
+              ))}
+            </div>
+          )}
         </nav>
 
         <div className="mt-3 flex items-start gap-2 rounded-xl border border-cyan-400/20 bg-cyan-500/10 px-3 py-2 text-xs">

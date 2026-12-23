@@ -96,7 +96,11 @@ export default function FriendsTab() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.card}>
         <Text style={styles.title}>Your Friend Code: {user.friendCode}</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={shareInviteLink}>

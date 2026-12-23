@@ -17,7 +17,7 @@ function sslFor(url: string) {
   return { rejectUnauthorized: host.endsWith(".neon.tech") };
 }
 
-const pool = connectionString
+export const pool = connectionString
   ? new Pool({
       connectionString,
       ssl: sslFor(connectionString),

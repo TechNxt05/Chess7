@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Chess } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import type { LabModelDefinition, LabModelHealth } from "@chess7/shared-types";
 import { MobileBoard } from "../../src/components/MobileBoard";
-import { apiFetch } from "../../src/lib/api";
+import { apiFetch, WEB_BASE } from "../../src/lib/api";
+import { analyzeOnDevice, formatEval } from "../../src/lib/engine";
+import { triggerMobileFeedback } from "../../src/lib/mobileSound";
 import { fetchLichessCloudMobile } from "../../src/lib/mobileAi";
 
 interface ModelWithHealth extends LabModelDefinition {
@@ -25,7 +27,7 @@ export default function LabTab() {
     }
   }, [fenParam]);
   const [models, setModels] = useState<ModelWithHealth[]>([]);
-  const [cloudEval, setCloudEval] = useState<{ evalLabel: string; bestMove: string | null } | null>(null);
+  const [evals, setEvals] = useState<{ engine: string | null; cloud: string | null }>({ engine: null, cloud: null });
   const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("groq");
   const [question, setQuestion] = useState("What is the best plan in this position?");
   const [answer, setAnswer] = useState<string | null>(null);
@@ -40,7 +42,18 @@ export default function LabTab() {
   }, []);
 
   useEffect(() => {
-    void fetchLichessCloudMobile(fen).then(setCloudEval);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setEvals({ engine: null, cloud: null });
+    void fetchLichessCloudMobile(fen).then((c) => {
+      if (!signal.aborted) setEvals((e) => ({ ...e, cloud: c ? `${formatEval(c.cp, c.mate)}, best ${c.bestUci ?? "—"}` : "Not cached" }));
+    });
+    void analyzeOnDevice(fen, { moveTimeMs: 1000, signal }).then((r) => {
+      if (!signal.aborted) {
+        setEvals((e) => ({ ...e, engine: r ? `${formatEval(r.cp, r.mate)} • ${r.pvSan.slice(0, 5).join(" ")} (depth ${r.depth})` : "Unavailable" }));
+      }
+    });
+    return () => controller.abort();
   }, [fen]);
 
   const onMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
@@ -50,6 +63,7 @@ export default function LabTab() {
       if (m) {
         setFen(next.fen());
         setAnswer(null);
+        triggerMobileFeedback(m.captured ? "capture" : "move");
       }
     } catch {
       // ignore
@@ -65,9 +79,7 @@ export default function LabTab() {
           fen,
           provider,
           question,
-          engineEvalSummary: cloudEval
-            ? `Lichess Cloud: ${cloudEval.evalLabel}, Best: ${cloudEval.bestMove ?? "—"}`
-            : undefined,
+          engineEvalSummary: `Stockfish 19: ${evals.engine ?? "not ready"}. Lichess Cloud: ${evals.cloud ?? "not ready"}`,
         }),
       });
       if (!res.ok) setAnswer(res.error || "Coach unavailable");
@@ -80,23 +92,30 @@ export default function LabTab() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.card}>
         <Text style={styles.title}>Chess Lab AI Studio</Text>
         <Text style={{ color: "#94a3b8", fontSize: 12 }}>
-          Explore any position with Lichess Cloud evaluations, ask Grounded AI Coaches (Gemini/Groq/OpenRouter) about plans, and inspect live engine/model availability.
+          Explore any position with Stockfish 19 and Lichess Cloud, ask Grounded AI Coaches (Gemini/Groq/OpenRouter) about plans, and inspect live engine/model availability.
         </Text>
       </View>
 
       <MobileBoard fen={fen} movableColor="both" dests={dests} onMove={onMove} />
 
       <View style={styles.card}>
-        <Text style={styles.title}>
-          Lichess Cloud Eval: {cloudEval ? `${cloudEval.evalLabel} (Best: ${cloudEval.bestMove ?? "—"})` : "Not cached"}
-        </Text>
-        <Text style={{ color: "#94a3b8", fontSize: 11 }}>
-          Instant multi-PV engine evaluation cached from Lichess&apos;s distributed Stockfish network.
-        </Text>
+        <Text style={styles.title}>Engines</Text>
+        <Text style={styles.engineLine}>Stockfish 19: {evals.engine ?? "Thinking..."}</Text>
+        <Text style={styles.engineLine}>Lichess Cloud: {evals.cloud ?? "Looking..."}</Text>
+        <TouchableOpacity
+          style={styles.btn}
+          onPress={() => setFen(new Chess().fen())}
+        >
+          <Text style={styles.btnText}>Reset Board</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.card}>
@@ -123,6 +142,21 @@ export default function LabTab() {
       </View>
 
       <View style={styles.card}>
+        <Text style={styles.title}>Full Lab on the Website</Text>
+        <View style={[styles.row, { flexWrap: "wrap" }]}>
+          {(["battles", "scenarios", "debate", "compare", "tournaments", "leaderboard"] as const).map((page) => (
+            <TouchableOpacity
+              key={page}
+              style={styles.chip}
+              onPress={() => void Linking.openURL(`${WEB_BASE}/chess-lab/${page}`)}
+            >
+              <Text style={styles.chipText}>{page}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.card}>
         <Text style={styles.title}>Server Model Registry</Text>
         {models.map((m) => (
           <View key={m.id} style={styles.modelRow}>
@@ -136,6 +170,7 @@ export default function LabTab() {
 }
 
 const styles = StyleSheet.create({
+  engineLine: { color: "#cbd5e1", fontSize: 13 },
   container: { flex: 1, backgroundColor: "#090d16" },
   content: { padding: 16, gap: 14 },
   card: {

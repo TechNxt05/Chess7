@@ -7,75 +7,8 @@ import { puzzles } from "../db/schema.js";
 import { CURATED_PUZZLES } from "./curatedSeed.js";
 import { classifyDifficulty, validatePuzzleDefinition } from "./puzzleLogic.js";
 
-export async function ensurePuzzleTablesExist(): Promise<void> {
-  if (!db) return;
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS puzzles (
-      id text PRIMARY KEY,
-      title text NOT NULL,
-      fen text NOT NULL,
-      solution_uci jsonb NOT NULL,
-      rating integer NOT NULL,
-      rating_deviation integer NOT NULL DEFAULT 75,
-      popularity integer NOT NULL DEFAULT 100,
-      themes jsonb NOT NULL,
-      primary_theme text NOT NULL,
-      difficulty text NOT NULL,
-      opening_tags text,
-      source text NOT NULL DEFAULT 'LICHESS_CC0',
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-    CREATE INDEX IF NOT EXISTS puzzles_rating_idx ON puzzles (rating);
-    CREATE INDEX IF NOT EXISTS puzzles_primary_theme_idx ON puzzles (primary_theme);
-    CREATE INDEX IF NOT EXISTS puzzles_difficulty_idx ON puzzles (difficulty);
-
-    CREATE TABLE IF NOT EXISTS puzzle_attempts (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id uuid REFERENCES users(id) ON DELETE CASCADE,
-      puzzle_id text NOT NULL REFERENCES puzzles(id) ON DELETE CASCADE,
-      solved boolean NOT NULL,
-      attempts integer NOT NULL DEFAULT 1,
-      time_ms integer NOT NULL DEFAULT 0,
-      rating_before integer NOT NULL,
-      rating_after integer NOT NULL,
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-    CREATE INDEX IF NOT EXISTS puzzle_attempts_user_idx ON puzzle_attempts (user_id);
-    CREATE INDEX IF NOT EXISTS puzzle_attempts_puzzle_idx ON puzzle_attempts (puzzle_id);
-
-    CREATE TABLE IF NOT EXISTS puzzle_rush_runs (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id uuid REFERENCES users(id) ON DELETE SET NULL,
-      player_name text NOT NULL,
-      mode text NOT NULL,
-      score integer NOT NULL,
-      best_streak integer NOT NULL DEFAULT 0,
-      strikes integer NOT NULL DEFAULT 0,
-      duration_ms integer NOT NULL,
-      highest_puzzle_rating integer NOT NULL DEFAULT 1200,
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-    CREATE INDEX IF NOT EXISTS puzzle_rush_mode_score_idx ON puzzle_rush_runs (mode, score);
-
-    CREATE TABLE IF NOT EXISTS puzzle_user_stats (
-      user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      rating integer NOT NULL DEFAULT 1200,
-      current_streak integer NOT NULL DEFAULT 0,
-      best_streak integer NOT NULL DEFAULT 0,
-      total_solved integer NOT NULL DEFAULT 0,
-      total_attempted integer NOT NULL DEFAULT 0,
-      best_rush_3m integer NOT NULL DEFAULT 0,
-      best_rush_5m integer NOT NULL DEFAULT 0,
-      best_survival integer NOT NULL DEFAULT 0,
-      best_speedrun integer NOT NULL DEFAULT 0,
-      updated_at timestamp NOT NULL DEFAULT now()
-    );
-  `);
-}
-
 export async function seedCuratedPuzzles(): Promise<{ inserted: number; skipped: number }> {
   if (!db) return { inserted: 0, skipped: 0 };
-  await ensurePuzzleTablesExist();
   const seenFens = new Set<string>();
   let inserted = 0;
   let skipped = 0;
@@ -117,7 +50,6 @@ export async function seedCuratedPuzzles(): Promise<{ inserted: number; skipped:
 export async function ensurePuzzlesSeeded(): Promise<void> {
   if (!db) return;
   try {
-    await ensurePuzzleTablesExist();
     const [{ count }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(puzzles);

@@ -3,26 +3,19 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-nati
 import { Chess } from "chess.js";
 import { MobileBoard } from "../src/components/MobileBoard";
 import { useMobileAuth } from "../src/context/AuthContext";
+import { setMobileSoundPack, SOUND_PACKS, triggerMobileFeedback } from "../src/lib/mobileSound";
 import { MOBILE_BOARD_THEMES } from "../src/lib/mobileThemes";
-
-const PIECE_SETS = [
-  { id: "cburnett", label: "Classic Staunton" },
-  { id: "real_chaturanga", label: "Real 3D Characters (Elephant, Camel, Horse)" },
-  { id: "royal_3d", label: "Royal 3D" },
-];
-
-const SOUND_PACKS = [
-  { id: "classic", label: "Classic Wood" },
-  { id: "cricket", label: "Cricket Bat" },
-  { id: "space", label: "Space Synth" },
-  { id: "silent", label: "Silent" },
-];
+import { PIECE_SETS } from "../src/lib/pieceAssets";
 
 export default function MobileThemesScreen() {
   const { preferredTheme, preferredPieceSet, preferredSound, updatePreferences } = useMobileAuth();
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Themes, 3D Pieces &amp; Sounds</Text>
       <Text style={styles.sub}>Synced automatically with your Chess7 web account</Text>
 
@@ -68,7 +61,11 @@ export default function MobileThemesScreen() {
           <TouchableOpacity
             key={s.id}
             style={[styles.chip, preferredSound === s.id && styles.chipActive]}
-            onPress={() => void updatePreferences({ preferredSound: s.id })}
+            onPress={() => {
+              void updatePreferences({ preferredSound: s.id });
+              setMobileSoundPack(s.id);
+              triggerMobileFeedback("move");
+            }}
           >
             <Text style={[styles.chipText, preferredSound === s.id && styles.chipTextActive]}>
               {s.label}

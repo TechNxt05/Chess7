@@ -1,20 +1,33 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { VARIANT_META, type ChessVariant } from "@chess7/chess-engine";
 import { useMobileAuth } from "../../src/context/AuthContext";
+import { apiFetch } from "../../src/lib/api";
 
-const BOARD_THEMES = ["classic", "dhoni", "space", "cricket", "tech", "ai", "walnut"];
-const PIECE_SETS = ["cburnett", "real_chaturanga", "royal_3d", "gold_onyx"];
+interface Match {
+  id: string;
+  whiteId: string | null;
+  whiteName: string;
+  blackName: string;
+  variant: ChessVariant;
+  result: string;
+  movesCount: number;
+  pgn: string;
+  createdAt: string;
+}
+interface ProfileData {
+  stats: { totalGames: number; wins: number; losses: number; draws: number; averageAccuracy: number | null };
+  recentMatches: Match[];
+}
 
 export default function ProfileTab() {
   const {
     user,
     ratings,
-    preferredTheme,
-    preferredPieceSet,
     login,
     register,
     logout,
-    updatePreferences,
   } = useMobileAuth();
 
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -23,6 +36,25 @@ export default function ProfileTab() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const [data, setData] = useState<ProfileData | null>(null);
+  const [historyError, setHistoryError] = useState(false);
+
+  const userId = user?.id;
+  useFocusEffect(
+    useCallback(() => {
+      setData(null);
+      setHistoryError(false);
+      if (!userId) return;
+      let active = true;
+      apiFetch<ProfileData>("/api/profile/me")
+        .then((res) => active && setData(res))
+        .catch(() => active && setHistoryError(true));
+      return () => {
+        active = false;
+      };
+    }, [userId])
+  );
 
   const submit = async () => {
     if (busy) return;
@@ -47,7 +79,11 @@ export default function ProfileTab() {
 
   if (!user) {
     return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
         <View style={styles.card}>
           <Text style={styles.title}>{mode === "login" ? "Sign In to Chess7" : "Create Account"}</Text>
           <TextInput
@@ -57,6 +93,7 @@ export default function ProfileTab() {
             placeholderTextColor="#64748b"
             style={styles.input}
             autoCapitalize="none"
+            autoCorrect={false}
           />
           {mode === "register" && (
             <TextInput
@@ -66,6 +103,7 @@ export default function ProfileTab() {
               placeholderTextColor="#64748b"
               style={styles.input}
               autoCapitalize="none"
+              keyboardType="email-address"
             />
           )}
           <TextInput
@@ -74,6 +112,8 @@ export default function ProfileTab() {
             placeholder="Password"
             placeholderTextColor="#64748b"
             secureTextEntry
+            autoCapitalize="none"
+            onSubmitEditing={() => void submit()}
             style={styles.input}
           />
           {error && <Text style={styles.error}>{error}</Text>}
@@ -93,7 +133,11 @@ export default function ProfileTab() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.card}>
         <Text style={styles.title}>{user.username} (Lv.{user.level ?? 1})</Text>
         <Text style={styles.sub}>Friend Code: {user.friendCode} • Account Synced with Web</Text>
@@ -112,32 +156,47 @@ export default function ProfileTab() {
         ))}
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.title}>Synced Board Theme</Text>
-        <View style={styles.chipWrap}>
-          {BOARD_THEMES.map((t) => (
-            <TouchableOpacity
-              key={t}
-              style={[styles.chip, preferredTheme === t && styles.chipActive]}
-              onPress={() => updatePreferences({ preferredTheme: t })}
-            >
-              <Text style={[styles.chipText, preferredTheme === t && styles.chipTextActive]}>{t}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      <TouchableOpacity style={styles.logoutBtn} onPress={() => router.push("/themes")}>
+        <Text style={styles.logoutText}>Board, Pieces &amp; Sounds</Text>
+      </TouchableOpacity>
 
-        <Text style={[styles.title, { marginTop: 10 }]}>Synced Piece Set</Text>
-        <View style={styles.chipWrap}>
-          {PIECE_SETS.map((p) => (
-            <TouchableOpacity
-              key={p}
-              style={[styles.chip, preferredPieceSet === p && styles.chipActive]}
-              onPress={() => updatePreferences({ preferredPieceSet: p })}
-            >
-              <Text style={[styles.chipText, preferredPieceSet === p && styles.chipTextActive]}>{p}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      <View style={styles.card}>
+        <Text style={styles.title}>Recent Games</Text>
+        {data && (
+          <Text style={styles.sub}>
+            {data.stats.totalGames} games • {data.stats.wins}W / {data.stats.draws}D / {data.stats.losses}L
+            {data.stats.averageAccuracy !== null ? ` • ${data.stats.averageAccuracy}% accuracy` : ""}
+          </Text>
+        )}
+        {!data && <Text style={styles.sub}>{historyError ? "Could not load your games." : "Loading..."}</Text>}
+        {data?.recentMatches.map((g) => {
+          const white = g.whiteId === user.id;
+          const outcome = g.result === "1/2-1/2" ? "Draw" : (g.result === "1-0") === white ? "Won" : "Lost";
+          return (
+            <View key={g.id} style={styles.rowBetween}>
+              <TouchableOpacity
+                style={{ flex: 1 }}
+                onPress={() => router.push({ pathname: "/game/[id]", params: { id: g.id } })}
+              >
+                <Text style={styles.gameTitle}>
+                  {outcome} vs {white ? g.blackName : g.whiteName}
+                </Text>
+                <Text style={styles.sub}>
+                  {VARIANT_META[g.variant]?.label ?? g.variant} • {Math.ceil(g.movesCount / 2)} moves •{" "}
+                  {new Date(g.createdAt).toLocaleDateString()}
+                </Text>
+              </TouchableOpacity>
+              {g.variant === "standard" && g.movesCount > 0 && (
+                <TouchableOpacity
+                  style={styles.chip}
+                  onPress={() => router.push({ pathname: "/import", params: { pgn: g.pgn } })}
+                >
+                  <Text style={styles.chipText}>Analyze</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })}
       </View>
     </ScrollView>
   );
@@ -172,9 +231,9 @@ const styles = StyleSheet.create({
   error: { color: "#fda4af", fontSize: 12 },
   logoutBtn: { backgroundColor: "#334155", borderRadius: 8, paddingVertical: 9, alignItems: "center" },
   logoutText: { color: "#f8fafc", fontWeight: "700", fontSize: 12 },
-  rowBetween: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 },
+  gameTitle: { color: "#f8fafc", fontSize: 13, fontWeight: "700" },
+  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 },
   ratingVal: { color: "#fbbf24", fontWeight: "800", fontSize: 13 },
-  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     borderColor: "rgba(255,255,255,0.15)",
     borderWidth: 1,
@@ -182,7 +241,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  chipActive: { backgroundColor: "#fbbf24", borderColor: "#fbbf24" },
   chipText: { color: "#cbd5e1", fontSize: 12, fontWeight: "600" },
-  chipTextActive: { color: "#090d16", fontWeight: "800" },
 });

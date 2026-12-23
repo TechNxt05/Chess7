@@ -88,8 +88,8 @@ export default function MobileEndgamesScreen() {
       }, 350);
     };
     const replyOffline = () => {
-      const mv = pickOfflineBotMove(fen, "MASTER");
-      if (mv) playReply(`${mv.from}${mv.to}${mv.promotion ?? ""}`);
+      const uci = pickOfflineBotMove(fen, "MASTER");
+      if (uci) playReply(uci);
     };
     const theirTurn = !chess.isGameOver() && chess.turn() !== lesson.side;
     const pieceCount = fen.split(" ")[0].replace(/[^pnbrqkPNBRQK]/g, "").length;
@@ -145,7 +145,11 @@ export default function MobileEndgamesScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Endgame University (Syzygy)</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {ENDGAME_LESSONS.map((l) => (

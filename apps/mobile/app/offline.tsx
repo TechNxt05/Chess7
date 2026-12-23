@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Chess } from "chess.js";
+import { useKeepAwake } from "expo-keep-awake";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import { MobileBoard, type MobileSquareBadge } from "../src/components/MobileBoard";
 import { MobileShareModal } from "../src/components/MobileShareModal";
@@ -9,13 +10,17 @@ import { MobileFormatRulesAndGuide } from "../src/components/MobileFormatRulesAn
 import { WEB_BASE } from "../src/lib/api";
 import {
   MOBILE_BOT_PROFILES,
-  pickOfflineBotMove,
+  pickBotMove,
   type MobileBotLevel,
 } from "../src/lib/mobileAi";
 import { triggerMobileFeedback } from "../src/lib/mobileSound";
 
 export default function OfflineGameScreen() {
   const router = useRouter();
+  useKeepAwake();
+  /** Set when a clone bot from the Chess DNA screen was chosen. */
+  const clone = useLocalSearchParams<{ botName?: string; botElo?: string; botSkill?: string }>();
+  const cloneSkill = clone.botName ? Math.max(0, Math.min(20, Number(clone.botSkill) || 0)) : undefined;
   // The whole game, not just the position: repetition draws, sharing and analysis need the moves.
   const [moves, setMoves] = useState<string[]>([]);
   const [mode, setMode] = useState<"bot" | "pass">("bot");
@@ -53,18 +58,27 @@ export default function OfflineGameScreen() {
 
   useEffect(() => {
     if (mode !== "bot" || chess.isGameOver() || chess.turn() === humanColor) return;
-    const timer = setTimeout(() => {
-      const botMove = pickOfflineBotMove(fen, botLevel);
-      if (!botMove) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const standIn: MobileBotLevel = (cloneSkill ?? 0) >= 10 ? "MASTER" : (cloneSkill ?? 0) >= 6 ? "CLUB" : "INTERMEDIATE";
+      const uci = await pickBotMove(fen, cloneSkill === undefined ? botLevel : standIn, {
+        skill: cloneSkill,
+        signal: controller.signal,
+        history: chess.history({ verbose: true }).map((m) => m.after),
+      });
+      if (!uci || controller.signal.aborted) return;
       const next = new Chess();
       next.loadPgn(chess.pgn());
-      const m = next.move(botMove);
+      const m = next.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
       if (m) {
         applyAndBadge(next, m.from, m.to, m.san, m.captured);
       }
     }, 260);
-    return () => clearTimeout(timer);
-  }, [botLevel, chess, fen, humanColor, mode]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [botLevel, chess, cloneSkill, fen, humanColor, mode]);
 
   const onMove = (from: string, to: string, promotion?: "q" | "r" | "b" | "n") => {
     if (chess.isGameOver()) return;
@@ -80,6 +94,19 @@ export default function OfflineGameScreen() {
     }
   };
 
+  /** Takes back your last move, and the bot's answer to it. */
+  const undo = () => {
+    const mine = mode === "bot" && chess.turn() === humanColor ? 2 : 1;
+    const next = new Chess();
+    for (const san of moves.slice(0, Math.max(0, moves.length - mine))) next.move(san);
+    const last = next.history({ verbose: true }).at(-1);
+    setMoves(next.history());
+    setLastMove(last ? [last.from, last.to] : null);
+    setBadge(null);
+  };
+  const canUndo = moves.length > (mode === "bot" && humanColor === "b" ? 1 : 0);
+  const botName = clone.botName ?? MOBILE_BOT_PROFILES[botLevel].label;
+
   const resetGame = (newColor = humanColor) => {
     setHumanColor(newColor);
     setMoves([]);
@@ -88,7 +115,11 @@ export default function OfflineGameScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.row}>
         <TouchableOpacity
           style={[styles.modeBtn, mode === "bot" && styles.modeActive]}
@@ -116,6 +147,11 @@ export default function OfflineGameScreen() {
 
       {mode === "bot" && (
         <View style={styles.botConfig}>
+          {clone.botName ? (
+            <Text style={styles.statusText}>
+              Playing {clone.botName} ({clone.botElo} Elo)
+            </Text>
+          ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {(Object.keys(MOBILE_BOT_PROFILES) as MobileBotLevel[]).map((lvl) => {
               const p = MOBILE_BOT_PROFILES[lvl];
@@ -133,6 +169,7 @@ export default function OfflineGameScreen() {
               );
             })}
           </ScrollView>
+          )}
           <View style={styles.row}>
             {(["w", "b"] as const).map((c) => (
               <TouchableOpacity
@@ -148,17 +185,6 @@ export default function OfflineGameScreen() {
           </View>
         </View>
       )}
-
-      <MobileFormatRulesAndGuide
-        formatId="standard"
-        triggerEvent={
-          chess.inCheck()
-            ? "check"
-            : chess.history().length > 0
-              ? "move_played"
-              : "turn_start"
-        }
-      />
 
       <MobileBoard
         fen={fen}
@@ -181,6 +207,13 @@ export default function OfflineGameScreen() {
       </View>
 
       <View style={styles.row}>
+        <TouchableOpacity
+          style={[styles.resetBtn, { flex: 1 }, !canUndo && { opacity: 0.5 }]}
+          onPress={undo}
+          disabled={!canUndo}
+        >
+          <Text style={styles.resetText}>Undo</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={[styles.resetBtn, { flex: 1 }]} onPress={() => resetGame()}>
           <Text style={styles.resetText}>New Game</Text>
         </TouchableOpacity>
@@ -198,13 +231,24 @@ export default function OfflineGameScreen() {
         </TouchableOpacity>
       </View>
 
+      <MobileFormatRulesAndGuide
+        formatId="standard"
+        triggerEvent={
+          chess.inCheck()
+            ? "check"
+            : chess.history().length > 0
+              ? "move_played"
+              : "turn_start"
+        }
+      />
+
       <MobileShareModal
         visible={showShareModal}
         onClose={() => setShowShareModal(false)}
         shareUrl={`${WEB_BASE}/analysis?pgn=${encodeURIComponent(chess.pgn())}`}
         fen={fen}
-        whiteName={mode === "bot" && humanColor === "b" ? `Chess7 ${botLevel}` : "Player White"}
-        blackName={mode === "bot" && humanColor === "w" ? `Chess7 ${botLevel}` : "Player Black"}
+        whiteName={mode === "bot" && humanColor === "b" ? botName : "Player White"}
+        blackName={mode === "bot" && humanColor === "w" ? botName : "Player Black"}
         result={chess.isCheckmate() ? (chess.turn() === "w" ? "0-1" : "1-0") : chess.isDraw() ? "1/2-1/2" : "*"}
         moves={chess.history().map((san, idx) => ({
           ply: idx + 1,

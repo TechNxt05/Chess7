@@ -131,7 +131,11 @@ export default function PlayTab() {
   }, [ready, params.room, joinByCode]);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.card}>
         <Text style={styles.title}>Online Matchmaking (App ↔ Web)</Text>
         <View style={styles.chipRow}>

@@ -13,7 +13,8 @@ import { MobilePocket } from "../../src/components/MobilePocket";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
 import { WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
-import { formatClock, useCountdown } from "../../src/lib/useClock";
+import { Countdown } from "../../src/components/Countdown";
+import { useKeepAwake } from "expo-keep-awake";
 import { useTeamRoom } from "../../src/lib/useTeamPlay";
 
 interface SeatPlayer {
@@ -38,6 +39,7 @@ interface BughouseRoomState {
 }
 
 export default function MobileBughouseRoomScreen() {
+  useKeepAwake();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [viewPartner, setViewPartner] = useState(false);
   const [dropRole, setDropRole] = useState<BughouseDropRole | null>(null);
@@ -53,10 +55,6 @@ export default function MobileBughouseRoomScreen() {
   );
   const live = room?.status === "LIVE" && online;
   // Both boards are played at once, so up to two clocks run together.
-  const aWhite = useCountdown(room, room?.clocks.aWhiteMs ?? 0, live && room?.boardA.turn === "w");
-  const aBlack = useCountdown(room, room?.clocks.aBlackMs ?? 0, live && room?.boardA.turn === "b");
-  const bWhite = useCountdown(room, room?.clocks.bWhiteMs ?? 0, live && room?.boardB.turn === "w");
-  const bBlack = useCountdown(room, room?.clocks.bBlackMs ?? 0, live && room?.boardB.turn === "b");
 
   const mySeat = useMemo<BughouseSeatKey | null>(() => {
     if (!room || !playerId) return null;
@@ -99,8 +97,89 @@ export default function MobileBughouseRoomScreen() {
 
   const myPocket = myColor === "w" ? room[myBoardId === "A" ? "boardA" : "boardB"].pockets.white : room[myBoardId === "A" ? "boardA" : "boardB"].pockets.black;
 
+  const seats = (
+    <View style={styles.seatsBox}>
+      <Text style={styles.section}>4-PLAYER SEATS</Text>
+      <View style={styles.seatsGrid}>
+        {(
+          [
+            { key: "aWhite", label: "Team A • Bd A (W)" },
+            { key: "bBlack", label: "Team A • Bd B (B)" },
+            { key: "aBlack", label: "Team B • Bd A (B)" },
+            { key: "bWhite", label: "Team B • Bd B (W)" },
+          ] as const
+        ).map((s) => {
+          const occ = room.seats[s.key];
+          const isMine = occ?.playerId === playerId;
+          return (
+            <View key={s.key} style={[styles.seatCard, isMine && { borderColor: "#fbbf24" }]}>
+              <Text style={styles.seatRole}>{s.label}</Text>
+              <Text style={styles.seatName} numberOfLines={1}>
+                {occ ? occ.name : "Open"}
+              </Text>
+              {room.status === "WAITING" && !isMine && (!occ || occ.isBot) && (
+                <TouchableOpacity
+                  style={styles.claimBtn}
+                  onPress={() =>
+                    emit("claim_seat", { seat: s.key })
+                  }
+                >
+                  <Text style={styles.claimText}>Claim</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })}
+      </View>
+
+      {room.status === "WAITING" && (
+        <View style={styles.row}>
+          <TouchableOpacity
+            style={[styles.btnSec, { flex: 1 }]}
+            onPress={() => emit("fill_bots")}
+          >
+            <Text style={styles.btnSecText}>Fill Bots</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.btnPrim, { flex: 1 }]}
+            onPress={() => emit("start")}
+          >
+            <Text style={styles.btnPrimText}>Start Match</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {room.status === "LIVE" && mySeat && (
+        <TouchableOpacity
+          style={styles.btnSec}
+          onPress={() => {
+            if (confirmResign) emit("resign");
+            setConfirmResign(!confirmResign);
+          }}
+        >
+          <Text style={styles.btnSecText}>{confirmResign ? "Tap again to resign for your team" : "Resign"}</Text>
+        </TouchableOpacity>
+      )}
+
+      {room.status === "COMPLETED" && (
+        <TouchableOpacity
+          style={styles.btnPrim}
+          onPress={() => emit("rematch")}
+        >
+          <Text style={styles.btnPrimText}>
+            {room.winnerTeam === "DRAW" ? "Draw" : `Team ${room.winnerTeam} wins`} • {room.resultReason || "Match over"} • Tap for Rematch
+          </Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.topBar}>
         <View>
           <Text style={styles.title}>Bughouse • Code {room.inviteCode}</Text>
@@ -122,23 +201,8 @@ export default function MobileBughouseRoomScreen() {
 
       {!online && <Text style={styles.err}>Connection lost. Reconnecting...</Text>}
       {error && <Text style={styles.err}>{error}</Text>}
-      <MobileFormatRulesAndGuide
-        formatId="bughouse"
-        triggerEvent={
-          Object.values(myPocket).some((c) => c > 0)
-            ? "capture"
-            : room.status === "LIVE"
-              ? "turn_start"
-              : null
-        }
-        liveCoachTip={
-          room.status === "LIVE"
-            ? Object.values(myPocket).some((c) => c > 0)
-              ? "You received pieces in your Reserve Pocket from your teammate's captures! Tap one, then pick an empty square to drop it."
-              : "Bughouse live! Any capture you make transfers directly to your teammate's Reserve Pocket on the other board."
-            : null
-        }
-      />
+      {/* Before and after a match the next step is here, so it must not hide below the board. */}
+      {room.status !== "LIVE" && seats}
 
       <View style={styles.row}>
         <TouchableOpacity
@@ -160,8 +224,17 @@ export default function MobileBughouseRoomScreen() {
       </View>
 
       <View style={styles.clockBar}>
-        <Text style={styles.sub}>Board A: {formatClock(aWhite)} / {formatClock(aBlack)}</Text>
-        <Text style={styles.sub}>Board B: {formatClock(bWhite)} / {formatClock(bBlack)}</Text>
+        {(["A", "B"] as const).map((b) => {
+          const turn = b === "A" ? room.boardA.turn : room.boardB.turn;
+          const [white, black] =
+            b === "A" ? [room.clocks.aWhiteMs, room.clocks.aBlackMs] : [room.clocks.bWhiteMs, room.clocks.bBlackMs];
+          return (
+            <Text key={b} style={styles.sub}>
+              Board {b}: <Countdown sync={room} ms={white} running={live && turn === "w"} /> /{" "}
+              <Countdown sync={room} ms={black} running={live && turn === "b"} />
+            </Text>
+          );
+        })}
       </View>
 
       <MobileBoard
@@ -185,6 +258,7 @@ export default function MobileBughouseRoomScreen() {
         <View style={styles.pocketCard}>
           <Text style={styles.section}>YOUR RESERVE (TAP A PIECE, THEN A SQUARE)</Text>
           <MobilePocket
+            color={myColor}
             counts={myPocket}
             selected={isMyTurn ? dropRole : null}
             onSelect={isMyTurn ? setDropRole : undefined}
@@ -196,7 +270,7 @@ export default function MobileBughouseRoomScreen() {
         <View style={styles.pocketCard}>
           <Text style={styles.section}>TEAM {myTeam} CALLOUTS</Text>
           <View style={styles.pocketRow}>
-            {["Need ♘!", "Need ♙!", "Need ♖!", "Hold On!"].map((c) => (
+            {["Need a knight!", "Need a pawn!", "Need a rook!", "Hold on!"].map((c) => (
               <TouchableOpacity
                 key={c}
                 style={styles.calloutBtn}
@@ -216,80 +290,24 @@ export default function MobileBughouseRoomScreen() {
         </View>
       )}
 
-      <View style={styles.seatsBox}>
-        <Text style={styles.section}>4-PLAYER SEATS</Text>
-        <View style={styles.seatsGrid}>
-          {(
-            [
-              { key: "aWhite", label: "Team A • Bd A (W)" },
-              { key: "bBlack", label: "Team A • Bd B (B)" },
-              { key: "aBlack", label: "Team B • Bd A (B)" },
-              { key: "bWhite", label: "Team B • Bd B (W)" },
-            ] as const
-          ).map((s) => {
-            const occ = room.seats[s.key];
-            const isMine = occ?.playerId === playerId;
-            return (
-              <View key={s.key} style={[styles.seatCard, isMine && { borderColor: "#fbbf24" }]}>
-                <Text style={styles.seatRole}>{s.label}</Text>
-                <Text style={styles.seatName} numberOfLines={1}>
-                  {occ ? occ.name : "Open"}
-                </Text>
-                {room.status === "WAITING" && !isMine && (!occ || occ.isBot) && (
-                  <TouchableOpacity
-                    style={styles.claimBtn}
-                    onPress={() =>
-                      emit("claim_seat", { seat: s.key })
-                    }
-                  >
-                    <Text style={styles.claimText}>Claim</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            );
-          })}
-        </View>
-
-        {room.status === "WAITING" && (
-          <View style={styles.row}>
-            <TouchableOpacity
-              style={[styles.btnSec, { flex: 1 }]}
-              onPress={() => emit("fill_bots")}
-            >
-              <Text style={styles.btnSecText}>Fill Bots</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.btnPrim, { flex: 1 }]}
-              onPress={() => emit("start")}
-            >
-              <Text style={styles.btnPrimText}>Start Match</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {room.status === "LIVE" && mySeat && (
-          <TouchableOpacity
-            style={styles.btnSec}
-            onPress={() => {
-              if (confirmResign) emit("resign");
-              setConfirmResign(!confirmResign);
-            }}
-          >
-            <Text style={styles.btnSecText}>{confirmResign ? "Tap again to resign for your team" : "Resign"}</Text>
-          </TouchableOpacity>
-        )}
-
-        {room.status === "COMPLETED" && (
-          <TouchableOpacity
-            style={styles.btnPrim}
-            onPress={() => emit("rematch")}
-          >
-            <Text style={styles.btnPrimText}>
-              {room.winnerTeam === "DRAW" ? "Draw" : `Team ${room.winnerTeam} wins`} • {room.resultReason || "Match over"} • Tap for Rematch
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      {room.status === "LIVE" && seats}
+      <MobileFormatRulesAndGuide
+        formatId="bughouse"
+        triggerEvent={
+          Object.values(myPocket).some((c) => c > 0)
+            ? "capture"
+            : room.status === "LIVE"
+              ? "turn_start"
+              : null
+        }
+        liveCoachTip={
+          room.status === "LIVE"
+            ? Object.values(myPocket).some((c) => c > 0)
+              ? "You received pieces in your Reserve Pocket from your teammate's captures! Tap one, then pick an empty square to drop it."
+              : "Bughouse live! Any capture you make transfers directly to your teammate's Reserve Pocket on the other board."
+            : null
+        }
+      />
     </ScrollView>
   );
 }

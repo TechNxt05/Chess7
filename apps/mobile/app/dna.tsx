@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
 import { useMobileAuth } from "../src/context/AuthContext";
 import { apiFetch } from "../src/lib/api";
 
@@ -18,11 +19,13 @@ interface CustomBotRow {
   name: string;
   elo: number;
   style: string;
+  skill?: number;
   isPublic: boolean;
 }
 
 export default function MobileDnaScreen() {
   const { user } = useMobileAuth();
+  const router = useRouter();
   const [games, setGames] = useState<DnaGame[]>([]);
   const [rating, setRating] = useState(1200);
   const [bots, setBots] = useState<CustomBotRow[]>([]);
@@ -89,7 +92,11 @@ export default function MobileDnaScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Chess DNA &amp; Clone Bots</Text>
 
       {user ? (
@@ -121,6 +128,17 @@ export default function MobileDnaScreen() {
             <Text style={styles.sub}>
               {b.style} • {b.isPublic ? "Public" : "Private"}
             </Text>
+            <TouchableOpacity
+              style={styles.btnPrim}
+              onPress={() =>
+                router.push({
+                  pathname: "/offline",
+                  params: { botName: b.name, botElo: String(b.elo), botSkill: String(b.skill ?? 9) },
+                })
+              }
+            >
+              <Text style={styles.btnPrimText}>Play this bot</Text>
+            </TouchableOpacity>
           </View>
         ))
       )}

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ApiError, apiFetch, getStoredToken, setStoredToken } from "../lib/api";
+import { setMobileSoundPack } from "../lib/mobileSound";
 import { reconnectMobileSocketWithAuth } from "../lib/socket";
 
 export interface MobileUser {
@@ -53,6 +54,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [preferredTheme, setPreferredTheme] = useState("classic");
   const [preferredPieceSet, setPreferredPieceSet] = useState("cburnett");
   const [preferredSound, setPreferredSound] = useState("classic");
+
+  useEffect(() => setMobileSoundPack(preferredSound), [preferredSound]);
 
   const refresh = useCallback(async () => {
     const token = await getStoredToken();

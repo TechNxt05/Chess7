@@ -1,19 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Dimensions, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Chess, type Square } from "chess.js";
 import { getLegalDestsMap } from "@chess7/chess-engine";
 import { pickOfflineBotMove } from "../src/lib/mobileAi";
 import { triggerMobileFeedback } from "../src/lib/mobileSound";
+import { getMobileBoardTheme } from "../src/lib/mobileThemes";
+import { getPieceImages } from "../src/lib/pieceAssets";
+import { useMobileAuth } from "../src/context/AuthContext";
 
 type VisionMode = "BLINDFOLD" | "FOG_OF_WAR";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"];
-const UNICODE: Record<string, string> = {
-  wp: "♙", wn: "♘", wb: "♗", wr: "♖", wq: "♕", wk: "♔",
-  bp: "♟", bn: "♞", bb: "♝", br: "♜", bq: "♛", bk: "♚",
-};
-
 function computeVisibleSquares(fen: string, viewerColor: "w" | "b"): Set<string> {
   const chess = new Chess(fen);
   const visible = new Set<string>();
@@ -37,6 +35,9 @@ function computeVisibleSquares(fen: string, viewerColor: "w" | "b"): Set<string>
 }
 
 export default function MobileVisionScreen() {
+  const { preferredPieceSet, preferredTheme } = useMobileAuth();
+  const images = getPieceImages(preferredPieceSet);
+  const theme = getMobileBoardTheme(preferredTheme);
   const [mode, setMode] = useState<VisionMode>("FOG_OF_WAR");
   const [moves, setMoves] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -60,7 +61,7 @@ export default function MobileVisionScreen() {
       const mv = pickOfflineBotMove(fen, "CLUB");
       if (!mv) return;
       const next = new Chess(fen);
-      const played = next.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+      const played = next.move({ from: mv.slice(0, 2), to: mv.slice(2, 4), promotion: mv[4] });
       setMoves((m) => [...m, played.san]);
       triggerMobileFeedback("move");
     }, 350);
@@ -89,7 +90,11 @@ export default function MobileVisionScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Vision Training</Text>
       <View style={styles.row}>
         {(["FOG_OF_WAR", "BLINDFOLD"] as VisionMode[]).map((m) => (
@@ -134,22 +139,13 @@ export default function MobileVisionScreen() {
                         : selected === sq
                           ? "#facc15"
                           : isLight
-                            ? "#EEEED2"
-                            : "#769656",
+                            ? theme.lightSq
+                            : theme.darkSq,
                     },
                   ]}
                 >
                   {!hidePiece && piece && (
-                    <Text
-                      style={{
-                        fontSize: sqSize * 0.65,
-                        color: piece.color === "w" ? "#fff" : "#0f172a",
-                        textShadowColor: piece.color === "w" ? "#000" : "#fff",
-                        textShadowRadius: 1,
-                      }}
-                    >
-                      {UNICODE[`${piece.color}${piece.type}`]}
-                    </Text>
+                    <Image source={images[`${piece.color}${piece.type}`]} style={{ width: sqSize * 0.9, height: sqSize * 0.9 }} />
                   )}
                   {isTarget && <View style={styles.dot} />}
                 </TouchableOpacity>

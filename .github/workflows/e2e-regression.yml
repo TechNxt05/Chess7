@@ -31,7 +31,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:api
-      - run: pnpm --filter @chess7/api exec drizzle-kit push --force
+      - run: pnpm --filter @chess7/api db:migrate
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
       - run: pnpm typecheck

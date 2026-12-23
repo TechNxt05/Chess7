@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -11,16 +11,23 @@ import {
 } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Chess } from "chess.js";
-import { getLegalDestsMap, toStandardCastlingUci, type ChessVariant } from "@chess7/chess-engine";
+import { getLegalDestsMap, toStandardCastlingUci } from "@chess7/chess-engine";
 import { MobileBoard } from "../src/components/MobileBoard";
 import { MobileShareModal } from "../src/components/MobileShareModal";
 import { apiFetch, WEB_BASE } from "../src/lib/api";
+import { analyzeOnDevice, formatEval } from "../src/lib/engine";
+import { fetchLichessCloudMobile } from "../src/lib/mobileAi";
+import { triggerMobileFeedback } from "../src/lib/mobileSound";
+import { MARK_STYLE, reviewGame, type MoveMark, type ReviewedMove } from "../src/lib/review";
+
+const START_FEN = new Chess().fen();
 
 interface TimelineStep {
   ply: number;
   san: string;
   from?: string;
   to?: string;
+  promotion?: string;
   fen: string;
 }
 
@@ -86,7 +93,7 @@ function parseInputToTimeline(rawInput: string): {
           to: tok.slice(2, 4).toLowerCase(),
           promotion: tok.length === 5 ? tok[4].toLowerCase() : undefined,
         });
-        steps.push({ ply: idx + 1, san: mv.san, from: mv.from, to: mv.to, fen: c.fen() });
+        steps.push({ ply: idx + 1, san: mv.san, from: mv.from, to: mv.to, promotion: mv.promotion, fen: c.fen() });
       });
       return { kind: "timeline", steps, pgn: c.pgn(), label: "UCI Move List" };
     } catch {
@@ -110,6 +117,7 @@ function parseInputToTimeline(rawInput: string): {
           san: mv.san,
           from: mv.from,
           to: mv.to,
+          promotion: mv.promotion,
           fen: replay.fen(),
         });
       });
@@ -120,6 +128,12 @@ function parseInputToTimeline(rawInput: string): {
   }
 
   return null;
+}
+
+/** "12. " before a White move, using the real numbers of a game loaded from a position. */
+function moveNumberLabel(fenBefore: string): string {
+  const [, turn, , , , number] = fenBefore.split(" ");
+  return turn === "w" ? `${number}. ` : "";
 }
 
 export default function MobileImportAnalysisScreen() {
@@ -139,9 +153,11 @@ export default function MobileImportAnalysisScreen() {
     { ply: 0, san: "Start", fen: new Chess().fen() },
   ]);
   const [currentPly, setCurrentPly] = useState(0);
-  const [loadedPgn, setLoadedPgn] = useState<string>("");
   const [flipped, setFlipped] = useState(false);
-  const [cloudEval, setCloudEval] = useState<{ label: string; best?: string } | null>(null);
+  const [evaluation, setEvaluation] = useState<{ label: string; best: string; source: string } | "thinking" | null>(null);
+  const [review, setReview] = useState<ReviewedMove[] | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const reviewRef = useRef<AbortController | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
 
   const importAndLoad = useCallback(async (raw: string, initialPly?: number) => {
@@ -160,7 +176,6 @@ export default function MobileImportAnalysisScreen() {
 
       if (parsed.kind === "timeline" && parsed.steps) {
         setTimeline(parsed.steps);
-        setLoadedPgn(parsed.pgn ?? "");
         const targetPly =
           typeof initialPly === "number" && initialPly >= 0
             ? Math.min(initialPly, parsed.steps.length - 1)
@@ -187,7 +202,6 @@ export default function MobileImportAnalysisScreen() {
           throw new Error("Could not parse imported PGN moves.");
         }
         setTimeline(pgnParsed.steps);
-        setLoadedPgn(res.pgn);
         const targetPly =
           typeof (initialPly ?? res.ply) === "number"
             ? Math.min((initialPly ?? res.ply)!, pgnParsed.steps.length - 1)
@@ -213,32 +227,78 @@ export default function MobileImportAnalysisScreen() {
 
   const currentStep = timeline[currentPly] ?? timeline[0];
   const dests = useMemo(
-    () => getLegalDestsMap("standard" as ChessVariant, currentStep.fen),
+    () => getLegalDestsMap("standard", currentStep.fen),
     [currentStep.fen]
   );
 
+  // Lichess has deep answers for common positions; Stockfish on the phone covers all the others.
   useEffect(() => {
-    let cancelled = false;
-    setCloudEval(null);
-    fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(currentStep.fen)}&multiPv=1`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { pvs?: Array<{ cp?: number; mate?: number; moves?: string }> } | null) => {
-        if (cancelled || !data?.pvs?.[0]) return;
-        const pv = data.pvs[0];
-        const label =
-          typeof pv.mate === "number"
-            ? `M${pv.mate}`
-            : typeof pv.cp === "number"
-              ? `${pv.cp >= 0 ? "+" : ""}${(pv.cp / 100).toFixed(2)}`
-              : "0.00";
-        const bestUci = pv.moves?.split(" ")[0];
-        setCloudEval({ label, best: bestUci ? toStandardCastlingUci(currentStep.fen, bestUci) : undefined });
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
+    if (progress !== null) return;
+    const controller = new AbortController();
+    const { fen } = currentStep;
+    setEvaluation("thinking");
+    void (async () => {
+      const cloud = await fetchLichessCloudMobile(fen);
+      if (controller.signal.aborted) return;
+      if (cloud?.bestUci) {
+        const uci = toStandardCastlingUci(fen, cloud.bestUci);
+        let best = uci;
+        try {
+          best = new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san;
+        } catch {
+          // show the raw move
+        }
+        setEvaluation({ label: formatEval(cloud.cp, cloud.mate), best, source: "Lichess Cloud" });
+        return;
+      }
+      const local = await analyzeOnDevice(fen, { moveTimeMs: 1000, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setEvaluation(
+        local
+          ? { label: formatEval(local.cp, local.mate), best: local.pvSan.slice(0, 5).join(" "), source: "Stockfish 19" }
+          : null
+      );
+    })();
+    return () => controller.abort();
+  }, [currentStep, progress]);
+
+  // A different game makes the old review meaningless.
+  const gameKey = timeline.map((s) => s.san).join(" ") + timeline[0]!.fen;
+  useEffect(() => {
+    setReview(null);
+    return () => reviewRef.current?.abort();
+  }, [gameKey]);
+
+  const runReview = async () => {
+    const controller = new AbortController();
+    reviewRef.current = controller;
+    setError(null);
+    setProgress(0);
+    const result = await reviewGame(timeline, (done, total) => setProgress(Math.round((done / total) * 100)), controller.signal);
+    setProgress(null);
+    if (controller.signal.aborted) return;
+    if (result) setReview(result);
+    else setError("The engine could not be loaded. It needs internet the first time.");
+  };
+
+  const summary = useMemo(() => {
+    if (!review) return null;
+    const startsBlack = timeline[0]!.fen.split(" ")[1] === "b";
+    const side = (white: boolean) => {
+      const own = review.filter((r) => (r.ply % 2 === 1) === (white !== startsBlack));
+      const count = (mark: MoveMark) => own.filter((r) => r.mark === mark).length;
+      const accuracy = own.length ? own.reduce((sum, r) => sum + r.accuracy, 0) / own.length : null;
+      return { accuracy, inaccuracies: count("inaccuracy"), mistakes: count("mistake"), blunders: count("blunder") };
     };
-  }, [currentStep.fen]);
+    return { white: side(true), black: side(false) };
+  }, [review, timeline]);
+  const currentReview = review?.[currentPly - 1];
+
+  const loadedPgn = useMemo(() => {
+    const game = new Chess(timeline[0]!.fen);
+    for (const step of timeline.slice(1)) game.move(step.san);
+    return game.pgn();
+  }, [timeline]);
 
   const handleExploreMove = (from: string, to: string, promotion?: string) => {
     try {
@@ -249,8 +309,10 @@ export default function MobileImportAnalysisScreen() {
         san: mv.san,
         from: mv.from,
         to: mv.to,
+        promotion: mv.promotion,
         fen: c.fen(),
       };
+      triggerMobileFeedback(mv.captured ? "capture" : "move");
       const sliced = timeline.slice(0, currentPly + 1).concat(nextStep);
       setTimeline(sliced);
       setCurrentPly(nextStep.ply);
@@ -260,7 +322,11 @@ export default function MobileImportAnalysisScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.importCard}>
         <Text style={styles.heading}>Import &amp; Analyze Match</Text>
         <Text style={styles.sub}>
@@ -296,10 +362,22 @@ export default function MobileImportAnalysisScreen() {
           Move {currentPly}/{timeline.length - 1} • {currentStep.san}
         </Text>
         <Text style={styles.evalScore}>
-          {cloudEval
-            ? `Cloud Eval: ${cloudEval.label}${cloudEval.best ? ` (${cloudEval.best})` : ""}`
-            : "Tap moves or step through"}
+          {evaluation === "thinking"
+            ? "Thinking..."
+            : evaluation
+              ? `${evaluation.label} • ${evaluation.best}  (${evaluation.source})`
+              : new Chess(currentStep.fen).isCheckmate()
+                ? "Checkmate"
+                : new Chess(currentStep.fen).isGameOver()
+                  ? "Draw"
+                  : "No evaluation (needs internet)"}
         </Text>
+        {currentReview && (
+          <Text style={{ color: MARK_STYLE[currentReview.mark].color, fontSize: 13, fontWeight: "700" }}>
+            {MARK_STYLE[currentReview.mark].label}
+            {currentReview.mark !== "best" && currentReview.bestSan ? ` • Best was ${currentReview.bestSan}` : ""}
+          </Text>
+        )}
       </View>
 
       <MobileBoard
@@ -308,6 +386,15 @@ export default function MobileImportAnalysisScreen() {
         movableColor="both"
         dests={dests}
         lastMove={currentStep.from && currentStep.to ? [currentStep.from, currentStep.to] : null}
+        squareBadge={
+          currentReview && currentStep.to && MARK_STYLE[currentReview.mark].symbol
+            ? {
+                square: currentStep.to,
+                symbol: MARK_STYLE[currentReview.mark].symbol,
+                bgColor: MARK_STYLE[currentReview.mark].color,
+              }
+            : null
+        }
         onMove={handleExploreMove}
       />
 
@@ -339,6 +426,25 @@ export default function MobileImportAnalysisScreen() {
       </View>
 
       {timeline.length > 1 && (
+        <TouchableOpacity
+          style={styles.reviewBtn}
+          onPress={() => (progress === null ? void runReview() : reviewRef.current?.abort())}
+        >
+          <Text style={styles.reviewText}>
+            {progress !== null ? `Reviewing ${progress}% (tap to stop)` : review ? "Review Again" : "Review Game with Stockfish"}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {summary &&
+        (["white", "black"] as const).map((side) => (
+          <Text key={side} style={styles.summary}>
+            {side === "white" ? "White" : "Black"}:{" "}
+            {summary[side].accuracy === null ? "—" : `${summary[side].accuracy.toFixed(1)}% accuracy`} •{" "}
+            ?! {summary[side].inaccuracies} • ? {summary[side].mistakes} • ?? {summary[side].blunders}
+          </Text>
+        ))}
+
+      {timeline.length > 1 && (
         <View style={styles.movesBox}>
           {timeline.slice(1).map((step) => (
             <TouchableOpacity
@@ -352,15 +458,20 @@ export default function MobileImportAnalysisScreen() {
                   currentPly === step.ply && styles.movePillTextActive,
                 ]}
               >
-                {step.ply % 2 === 1 ? `${Math.ceil(step.ply / 2)}. ` : ""}
+                {moveNumberLabel(timeline[step.ply - 1]!.fen)}
                 {step.san}
+                {review && MARK_STYLE[review[step.ply - 1]?.mark ?? "good"].symbol !== "★" ? (
+                  <Text style={{ color: MARK_STYLE[review[step.ply - 1]?.mark ?? "good"].color }}>
+                    {MARK_STYLE[review[step.ply - 1]?.mark ?? "good"].symbol}
+                  </Text>
+                ) : null}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
       )}
 
-      {loadedPgn ? (
+      {timeline.length > 1 || timeline[0]!.fen !== START_FEN ? (
         <View style={styles.row}>
           <TouchableOpacity
             style={[styles.webBtn, { flex: 1 }]}
@@ -400,6 +511,9 @@ export default function MobileImportAnalysisScreen() {
 }
 
 const styles = StyleSheet.create({
+  reviewBtn: { backgroundColor: "#fbbf24", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
+  reviewText: { color: "#090d16", fontWeight: "800", fontSize: 13 },
+  summary: { color: "#cbd5e1", fontSize: 12, fontWeight: "600" },
   container: { flex: 1, backgroundColor: "#090d16" },
   content: { padding: 16, gap: 12, paddingBottom: 36 },
   importCard: {
@@ -436,7 +550,11 @@ const styles = StyleSheet.create({
   statusErr: { color: "#fda4af", fontSize: 11, fontWeight: "700" },
   evalBar: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 12,
+    rowGap: 2,
     justifyContent: "space-between",
+    minHeight: 54,
     backgroundColor: "#111722",
     borderRadius: 10,
     paddingHorizontal: 12,

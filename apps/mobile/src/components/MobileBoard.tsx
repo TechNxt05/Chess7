@@ -9,42 +9,12 @@ import {
   TouchableOpacity,
   View,
   useWindowDimensions,
-  type ImageSourcePropType,
 } from "react-native";
 import { getLegalDestsMap, parseFenPieces, toStandardCastlingUci } from "@chess7/chess-engine";
 import { useMobileAuth } from "../context/AuthContext";
 import { triggerMobileFeedback } from "../lib/mobileSound";
 import { getMobileBoardTheme } from "../lib/mobileThemes";
-
-const PIECE_UNICODE: Record<string, string> = {
-  wp: "♙",
-  wn: "♘",
-  wb: "♗",
-  wr: "♖",
-  wq: "♕",
-  wk: "♔",
-  bp: "♟",
-  bn: "♞",
-  bb: "♝",
-  br: "♜",
-  bq: "♛",
-  bk: "♚",
-};
-
-const REAL_CHATURANGA_ASSETS: Record<string, ImageSourcePropType> = {
-  wk: require("../../assets/pieces/real-chaturanga/wK.png"),
-  wq: require("../../assets/pieces/real-chaturanga/wQ.png"),
-  wr: require("../../assets/pieces/real-chaturanga/wR.png"),
-  wb: require("../../assets/pieces/real-chaturanga/wB.png"),
-  wn: require("../../assets/pieces/real-chaturanga/wN.png"),
-  wp: require("../../assets/pieces/real-chaturanga/wP.png"),
-  bk: require("../../assets/pieces/real-chaturanga/bK.png"),
-  bq: require("../../assets/pieces/real-chaturanga/bQ.png"),
-  br: require("../../assets/pieces/real-chaturanga/bR.png"),
-  bb: require("../../assets/pieces/real-chaturanga/bB.png"),
-  bn: require("../../assets/pieces/real-chaturanga/bN.png"),
-  bp: require("../../assets/pieces/real-chaturanga/bP.png"),
-};
+import { getPieceImages } from "../lib/pieceAssets";
 
 export interface MobileSquareBadge {
   square: string;
@@ -90,7 +60,7 @@ export function MobileBoard({
 }: MobileBoardProps) {
   const { preferredTheme, preferredPieceSet } = useMobileAuth();
   const theme = getMobileBoardTheme(preferredTheme);
-  const useReal3D = preferredPieceSet === "real_chaturanga" || preferredPieceSet === "royal_3d";
+  const images = getPieceImages(preferredPieceSet);
 
   const boardSize = Math.min(useWindowDimensions().width - 32, 420);
   const sqSize = boardSize / 8;
@@ -175,8 +145,6 @@ export function MobileBoard({
       setPendingPromo({ from, to });
       return true;
     }
-    const targetPiece = pieces.get(to);
-    triggerMobileFeedback(targetPiece ? "capture" : "move");
     onMove(from, to);
     setSelectedSq(null);
     return true;
@@ -355,14 +323,13 @@ export function MobileBoard({
   const files = flipped ? ["h", "g", "f", "e", "d", "c", "b", "a"] : ["a", "b", "c", "d", "e", "f", "g", "h"];
   const ranks = flipped ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
 
-  return (
-    <View style={styles.wrapper}>
-      <View
-        {...panResponder.panHandlers}
-        style={[styles.board, { width: boardSize, height: boardSize }]}
-      >
-        {/* Rows ignore touches: positions must be measured from the board, not from a square. */}
-        {ranks.map((rank) => (
+  const lastFrom = lastMove?.[0];
+  const lastTo = lastMove?.[1];
+  const draggedFrom = dragging?.from;
+  // Following a finger or a clock must not redraw 64 squares.
+  const squares = useMemo(
+    () =>
+      ranks.map((rank) => (
           <View key={rank} style={styles.row} pointerEvents="none">
             {files.map((file) => {
               const sq = `${file}${rank}`;
@@ -371,10 +338,10 @@ export function MobileBoard({
               const piece = pieces.get(sq);
               const isSelected = selectedSq === sq;
               const isLegal = legalTargets.has(sq) || dropTargets.has(sq);
-              const isLast = lastMove?.[0] === sq || lastMove?.[1] === sq;
-              const isLastDest = lastMove?.[1] === sq;
+              const isLast = lastFrom === sq || lastTo === sq;
+              const isLastDest = lastTo === sq;
               const isPremoveSq = premove?.from === sq || premove?.to === sq;
-              const isHiddenWhileDragging = dragging?.from === sq;
+              const isHiddenWhileDragging = draggedFrom === sq;
               const badge = squareBadge?.square === sq ? squareBadge : null;
 
               let bg = isLight ? theme.lightSq : theme.darkSq;
@@ -395,26 +362,20 @@ export function MobileBoard({
                         isLastDest ? { transform: [{ scale: pulseAnim }] } : undefined
                       }
                     >
-                      {useReal3D ? (
-                        <Image
-                          source={REAL_CHATURANGA_ASSETS[pieceKey]}
+                      <Image
+                          source={images[pieceKey]}
                           style={{ width: sqSize * 0.88, height: sqSize * 0.88 }}
                           resizeMode="contain"
                         />
-                      ) : (
-                        <Text
-                          style={[
-                            styles.unicodePiece,
-                            { fontSize: sqSize * 0.72 },
-                            piece?.color === "w" ? styles.whitePiece : styles.blackPiece,
-                          ]}
-                        >
-                          {PIECE_UNICODE[pieceKey]}
-                        </Text>
-                      )}
                     </Animated.View>
                   )}
 
+                  {file === files[0] && (
+                    <Text style={[styles.coord, { left: 2, top: 1, color: isLight ? theme.darkSq : theme.lightSq }]}>{rank}</Text>
+                  )}
+                  {rank === ranks[7] && (
+                    <Text style={[styles.coord, { right: 2, bottom: 0, color: isLight ? theme.darkSq : theme.lightSq }]}>{file}</Text>
+                  )}
                   {isLegal && !piece && (
                     <View
                       style={[
@@ -451,7 +412,20 @@ export function MobileBoard({
               );
             })}
           </View>
-        ))}
+        )),
+    // files, ranks and pulseAnim follow from `flipped` or never change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pieces, selectedSq, legalTargets, dropTargets, lastFrom, lastTo, premove, draggedFrom, squareBadge, theme, images, flipped, sqSize]
+  );
+
+  return (
+    <View style={styles.wrapper}>
+      <View
+        {...panResponder.panHandlers}
+        style={[styles.board, { width: boardSize, height: boardSize }]}
+      >
+        {/* Rows ignore touches: positions must be measured from the board, not from a square. */}
+        {squares}
 
         {dragging && (
           <View
@@ -466,23 +440,11 @@ export function MobileBoard({
               },
             ]}
           >
-            {useReal3D ? (
-              <Image
-                source={REAL_CHATURANGA_ASSETS[dragging.pieceKey]}
+            <Image
+                source={images[dragging.pieceKey]}
                 style={{ width: sqSize * 1.05, height: sqSize * 1.05 }}
                 resizeMode="contain"
               />
-            ) : (
-              <Text
-                style={[
-                  styles.unicodePiece,
-                  { fontSize: sqSize * 0.88 },
-                  dragging.pieceKey.startsWith("w") ? styles.whitePiece : styles.blackPiece,
-                ]}
-              >
-                {PIECE_UNICODE[dragging.pieceKey]}
-              </Text>
-            )}
           </View>
         )}
       </View>
@@ -513,7 +475,7 @@ export function MobileBoard({
                     setSelectedSq(null);
                   }}
                 >
-                  <Text style={styles.promoBtnText}>{role.toUpperCase()}</Text>
+                  <Image source={images[`${movableColor === "black" || (movableColor === "both" && turn === "b") ? "b" : "w"}${role}`]} style={styles.promoImage} />
                 </TouchableOpacity>
               ))}
             </View>
@@ -534,14 +496,6 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row" },
   square: { alignItems: "center", justifyContent: "center", position: "relative" },
-  unicodePiece: { lineHeight: undefined, textAlign: "center" },
-  whitePiece: {
-    color: "#ffffff",
-    textShadowColor: "#000000",
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
-  blackPiece: { color: "#0f172a" },
   dot: { backgroundColor: "rgba(15, 23, 42, 0.35)" },
   captureRing: {
     position: "absolute",
@@ -590,5 +544,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  promoBtnText: { color: "#090d16", fontWeight: "800", fontSize: 15 },
+  promoImage: { width: 44, height: 44 },
+  coord: { position: "absolute", fontSize: 9, fontWeight: "800" },
 });

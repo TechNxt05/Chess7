@@ -4,36 +4,6 @@ import { db } from "../db/index.js";
 import { customBots, games, ratings } from "../db/schema.js";
 import { getAuthUser } from "../lib/auth.js";
 
-export async function ensureCustomBotsTableExist(): Promise<void> {
-  if (!db) return;
-  try {
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS custom_bots (
-        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        owner_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        owner_username text NOT NULL,
-        name text NOT NULL,
-        avatar text NOT NULL DEFAULT '🧬',
-        elo integer NOT NULL DEFAULT 1400,
-        skill integer NOT NULL DEFAULT 9,
-        style text NOT NULL DEFAULT 'BALANCED',
-        think_ms integer NOT NULL DEFAULT 380,
-        games_analyzed integer NOT NULL DEFAULT 0,
-        is_public boolean NOT NULL DEFAULT false,
-        bio text NOT NULL,
-        opening_book_json jsonb NOT NULL,
-        dna_json jsonb NOT NULL,
-        created_at timestamp NOT NULL DEFAULT now(),
-        updated_at timestamp NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS custom_bots_owner_idx ON custom_bots (owner_id);
-      CREATE INDEX IF NOT EXISTS custom_bots_public_idx ON custom_bots (is_public);
-    `);
-  } catch (err) {
-    console.warn("[dna] ensureCustomBotsTableExist:", err instanceof Error ? err.message : err);
-  }
-}
-
 export async function registerDnaAndCustomBotRoutes(app: FastifyInstance): Promise<void> {
   // Fetch user's historical completed games for Chess DNA profiling
   app.get("/api/dna/games", async (req, reply) => {

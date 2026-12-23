@@ -2,26 +2,6 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { teamGames } from "../db/schema.js";
 
-export async function ensureTeamGamesTableExist(): Promise<void> {
-  if (!db) return;
-  try {
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS team_games (
-        id text PRIMARY KEY,
-        kind text NOT NULL,
-        invite_code text NOT NULL,
-        status text NOT NULL,
-        state_json jsonb NOT NULL,
-        created_at timestamp NOT NULL DEFAULT now(),
-        updated_at timestamp NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS team_games_code_idx ON team_games (invite_code);
-    `);
-  } catch (err) {
-    console.warn("[team] ensureTeamGamesTableExist:", err instanceof Error ? err.message : err);
-  }
-}
-
 export async function loadTeamGame(by: { id?: string; code?: string }, kind: string) {
   if (!db) return null;
   const [row] = await db
