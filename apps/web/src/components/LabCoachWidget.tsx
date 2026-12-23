@@ -11,7 +11,7 @@ export function LabCoachWidget({
   fen: string;
   evalSummary?: string;
 }) {
-  const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("gemini");
+  const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("groq");
   const [question, setQuestion] = useState("Why is the engine recommending this move?");
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function LabCoachWidget({
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ ok: boolean; answer: string; error?: string }>("/api/lab/coach", {
+      const res = await apiFetch<{ ok: boolean; provider: string; answer: string; error?: string }>("/api/lab/coach", {
         method: "POST",
         body: JSON.stringify({
           fen,
@@ -31,7 +31,7 @@ export function LabCoachWidget({
         }),
       });
       if (!res.ok) setError(res.error || "Coach unavailable");
-      else setAnswer(res.answer);
+      else setAnswer(res.provider === provider ? res.answer : `${res.answer}\n\n(Answered by ${res.provider}: ${provider} is unavailable right now.)`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Coach request failed");
     } finally {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LabModelAnalysisResult } from "@chess7/shared-types";
 import { evaluateHybridDecision } from "./hybrid.js";
-import { callGroundedChessCoach } from "./llm.js";
+import { askCoachWithFallback, callGroundedChessCoach } from "./llm.js";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -103,5 +103,16 @@ describe("AI Orchestrator & Grounded Coach", () => {
       );
     expect(decide({ cp: null, mate: 3 }).selectedMoveUci).toBe("g1f3");
     expect(decide({ cp: 300, mate: null }).vetoedMoveUci).toBe("g1f3");
+  });
+
+  it("asks another configured provider when the chosen one fails", async () => {
+    const fake = (async (url: string) =>
+      String(url).includes("groq")
+        ? new Response(JSON.stringify({ choices: [{ message: { content: "Control the centre." } }] }))
+        : new Response("", { status: 503 })) as unknown as typeof fetch;
+    const ask = (keys: Parameters<typeof askCoachWithFallback>[1]) =>
+      askCoachWithFallback({ fen: START_FEN, provider: "gemini", question: "Plan?" }, keys, fake);
+    expect(await ask({ geminiKey: "a", groqKey: "b" })).toMatchObject({ ok: true, provider: "groq" });
+    expect(await ask({ geminiKey: "a" })).toMatchObject({ ok: false, provider: "gemini" });
   });
 });

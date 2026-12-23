@@ -34,7 +34,8 @@ export async function callGroundedChessCoach(
     groqKey?: string;
     openrouterKey?: string;
   },
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 20_000
 ): Promise<CoachResponse> {
   const started = Date.now();
   const chess = new Chess(req.fen);
@@ -72,7 +73,7 @@ export async function callGroundedChessCoach(
         {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(timeoutMs),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: "user", parts: [{ text: userPrompt }] }],
@@ -136,7 +137,7 @@ export async function callGroundedChessCoach(
   try {
     const res = await fetchImpl(url, {
       method: "POST",
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,
@@ -184,4 +185,27 @@ export async function callGroundedChessCoach(
       error: err instanceof Error ? err.message : `${req.provider} request failed`,
     };
   }
+}
+
+/**
+ * Asks the chosen provider first and, if it fails or is slow, the other configured ones.
+ * `provider` in the response names the one that answered.
+ */
+export async function askCoachWithFallback(
+  req: LabCoachRequest,
+  keys: Parameters<typeof callGroundedChessCoach>[1],
+  fetchImpl: typeof fetch = fetch
+): Promise<CoachResponse> {
+  const keyOf = { gemini: keys.geminiKey, groq: keys.groqKey, openrouter: keys.openrouterKey };
+  const others = (["groq", "gemini", "openrouter"] as const).filter(
+    (p) => p !== req.provider && keyOf[p]?.trim()
+  );
+  const timeoutMs = others.length ? 9_000 : 20_000;
+  const first = await callGroundedChessCoach(req, keys, fetchImpl, timeoutMs);
+  if (first.ok) return first;
+  for (const provider of others) {
+    const next = await callGroundedChessCoach({ ...req, provider }, keys, fetchImpl, timeoutMs);
+    if (next.ok) return next;
+  }
+  return first;
 }

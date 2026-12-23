@@ -3,7 +3,7 @@ import type { Server } from "socket.io";
 import { Chess } from "chess.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
-  callGroundedChessCoach,
+  askCoachWithFallback,
   evaluateHybridDecision,
 } from "@chess7/ai-orchestrator";
 import {
@@ -1147,7 +1147,7 @@ export async function registerLabRoutes(app: FastifyInstance, io?: Server): Prom
       return reply.code(400).send({ error: "Invalid FEN" });
     }
 
-    const coachRes = await callGroundedChessCoach(
+    const coachRes = await askCoachWithFallback(
       {
         fen: body.fen,
         provider: body.provider,
@@ -1227,7 +1227,7 @@ export async function registerLabRoutes(app: FastifyInstance, io?: Server): Prom
     if (broadcastRateMap.size > 2000) broadcastRateMap.clear();
     broadcastRateMap.set(callerKey, now);
 
-    const coachRes = await callGroundedChessCoach(
+    const coachRes = await askCoachWithFallback(
       {
         fen: body.fen,
         provider,

@@ -20,7 +20,7 @@ const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 export default function ChessLabExplorerPage() {
   const [pgn, setPgn] = useState("");
   const [fen, setFen] = useState(START_FEN);
-  const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("gemini");
+  const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("groq");
   const [question, setQuestion] = useState("What are the key strategic plans in this position?");
   const [coachAnswer, setCoachAnswer] = useState<string | null>(null);
   const [coachError, setCoachError] = useState<string | null>(null);
@@ -102,7 +102,7 @@ export default function ChessLabExplorerPage() {
     setAsking(true);
     setCoachError(null);
     try {
-      const res = await apiFetch<{ ok: boolean; answer: string; error?: string }>("/api/lab/coach", {
+      const res = await apiFetch<{ ok: boolean; provider: string; answer: string; error?: string }>("/api/lab/coach", {
         method: "POST",
         body: JSON.stringify({
           fen,
@@ -114,7 +114,7 @@ export default function ChessLabExplorerPage() {
       if (!res.ok) {
         setCoachError(res.error || "Coach unavailable");
       } else {
-        setCoachAnswer(res.answer);
+        setCoachAnswer(res.provider === provider ? res.answer : `${res.answer}\n\n(Answered by ${res.provider}: ${provider} is unavailable right now.)`);
       }
     } catch (err) {
       setCoachError(err instanceof Error ? err.message : "Failed to reach coach");

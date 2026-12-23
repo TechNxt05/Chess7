@@ -26,7 +26,7 @@ export default function LabTab() {
   }, [fenParam]);
   const [models, setModels] = useState<ModelWithHealth[]>([]);
   const [cloudEval, setCloudEval] = useState<{ evalLabel: string; bestMove: string | null } | null>(null);
-  const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("gemini");
+  const [provider, setProvider] = useState<"gemini" | "groq" | "openrouter">("groq");
   const [question, setQuestion] = useState("What is the best plan in this position?");
   const [answer, setAnswer] = useState<string | null>(null);
   const [loadingCoach, setLoadingCoach] = useState(false);
@@ -59,7 +59,7 @@ export default function LabTab() {
   const askCoach = async () => {
     setLoadingCoach(true);
     try {
-      const res = await apiFetch<{ ok: boolean; answer: string; error?: string }>("/api/lab/coach", {
+      const res = await apiFetch<{ ok: boolean; provider: string; answer: string; error?: string }>("/api/lab/coach", {
         method: "POST",
         body: JSON.stringify({
           fen,
@@ -70,7 +70,8 @@ export default function LabTab() {
             : undefined,
         }),
       });
-      setAnswer(res.ok ? res.answer : res.error || "Coach unavailable");
+      if (!res.ok) setAnswer(res.error || "Coach unavailable");
+      else setAnswer(res.provider === provider ? res.answer : `${res.answer}\n\n(Answered by ${res.provider}: ${provider} is unavailable right now.)`);
     } catch (err) {
       setAnswer(err instanceof Error ? err.message : "Failed to reach coach");
     } finally {
