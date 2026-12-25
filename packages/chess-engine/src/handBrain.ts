@@ -13,6 +13,43 @@ export const HAND_BRAIN_PIECE_LABELS: Record<HandBrainPieceType, string> = {
   k: "King",
 };
 
+export const ROLE_SWITCH_MIN = 1;
+export const ROLE_SWITCH_MAX = 50;
+export const ROLE_SWITCH_DEFAULT = 5;
+
+/**
+ * Role Switch version: a team's Brain and Hand trade places every `w` / `b` moves made by that team.
+ * "same" keeps both numbers equal; with "perTeam" each team sets its own.
+ */
+export interface HandBrainRoleSwitch {
+  mode: "same" | "perTeam";
+  w: number;
+  b: number;
+}
+
+/** How many more moves `color` makes before its roles trade, or null when roles are fixed. */
+export function movesUntilRoleSwitch(
+  roleSwitch: HandBrainRoleSwitch | null | undefined,
+  color: "w" | "b",
+  moves: ReadonlyArray<{ color: "w" | "b" }>
+): number | null {
+  if (!roleSwitch) return null;
+  const every = roleSwitch[color];
+  return every - (moves.filter((m) => m.color === color).length % every);
+}
+
+/** A player sets their own team's number, both when it is shared, or that of a team with no people in it. */
+export function canSetRoleSwitch(
+  roleSwitch: HandBrainRoleSwitch | null | undefined,
+  seats: Record<HandBrainSeatKey, { isBot: boolean } | null>,
+  mySeat: HandBrainSeatKey | null,
+  color: "w" | "b"
+): boolean {
+  if (!roleSwitch || !mySeat) return false;
+  if (roleSwitch.mode === "same" || mySeat[0] === color) return true;
+  return [seats[`${color}Brain`], seats[`${color}Hand`]].every((p) => !p || p.isBot);
+}
+
 /**
  * Returns all piece types ("p" | "n" | "b" | "r" | "q" | "k") that have at least one
  * legal move. Castling (including Chess960 castling) counts under "k" (King).

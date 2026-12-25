@@ -359,11 +359,13 @@ export const FORMAT_RULES: Record<ChessFormatId, FormatRulesSpec> = {
       "Each team has a Brain (captain) and a Hand (mover).",
       "On your team's turn, the Brain taps one piece type (Pawn, Knight, Bishop, Rook, Queen, or King).",
       "Only pieces of that type highlight on the Hand's board, and the Hand plays one legal move with that piece.",
+      "Role Switch version (friendly rooms): a team's Brain and Hand trade places each time that team has made a set number of moves. Both teams can share one number, or each team can enter its own.",
     ],
     edgeCases: [
       "Castling is a King call — Brain must pick King for the Hand to castle.",
       "Promotion is a Pawn call — Brain picks Pawn and Hand chooses the promotion piece.",
       "Under-10s Auto-Hand: if enabled, when your team clock drops below 10s, the Hand moves freely without waiting for Brain picks.",
+      "Role Switch counts only your own team's moves, and the switch happens right after the move that reaches the number.",
     ],
     winConditions: ["Checkmate", "Opposing team resigns", "Opposing team flags"],
     drawConditions: ["Stalemate", "Threefold repetition", "Insufficient material"],

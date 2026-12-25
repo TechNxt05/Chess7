@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { Server } from "socket.io";
 import {
   applyVariantMove,
+  canSetRoleSwitch,
   createInitialGameState,
   getAvailableHandBrainPieceTypes,
   getFilteredLegalDestsForPieceType,
@@ -10,12 +11,17 @@ import {
   getInitialFenForVariant,
   hasWinningMaterial,
   listLegalMoves,
+  movesUntilRoleSwitch,
+  ROLE_SWITCH_DEFAULT,
+  ROLE_SWITCH_MAX,
+  ROLE_SWITCH_MIN,
   type Chess7MoveRecord,
   type HandBrainPhase,
   type HandBrainPieceType,
+  type HandBrainRoleSwitch,
   type HandBrainSeatKey,
 } from "@chess7/chess-engine";
-import { str } from "../lib/http.js";
+import { clampInt, str } from "../lib/http.js";
 import {
   newTeamCode,
   registerTeamGame,
@@ -35,6 +41,8 @@ export interface HandBrainMoveItem {
   from: string;
   to: string;
   fenAfter: string;
+  /** This move made the team's Brain and Hand trade places. */
+  switchedRoles?: boolean;
 }
 
 export interface HandBrainRoomState {
@@ -53,6 +61,8 @@ export interface HandBrainRoomState {
   baseSeconds: number;
   incrementSeconds: number;
   lowTimeAutoHand: boolean;
+  /** Null for the classic game. Missing on rooms saved before this existed. */
+  roleSwitch?: HandBrainRoleSwitch | null;
   whiteTimeMs: number;
   blackTimeMs: number;
   lastTickAt: number;
@@ -64,10 +74,26 @@ export interface HandBrainRoomState {
 }
 
 const SEATS: readonly HandBrainSeatKey[] = ["wBrain", "wHand", "bBrain", "bHand"];
+const BOT_NAMES: Record<HandBrainSeatKey, string> = {
+  wBrain: "Chess7 Brain Bot (W)",
+  wHand: "Chess7 Hand Bot (W)",
+  bBrain: "Chess7 Brain Bot (B)",
+  bHand: "Chess7 Hand Bot (B)",
+};
 /** Below this the Hand may play any piece without waiting for the Brain. */
 const LOW_TIME_MS = 10_000;
 
 const activeMs = (room: HandBrainRoomState) => (room.turn === "w" ? room.whiteTimeMs : room.blackTimeMs);
+/** Trades a team's Brain and Hand. A bot is named after its seat, so it takes on the new seat's identity. */
+function swapTeamRoles(room: HandBrainRoomState, color: "w" | "b"): void {
+  const [b, h] = [`${color}Brain`, `${color}Hand`] as const;
+  [room.seats[b], room.seats[h]] = [room.seats[h], room.seats[b]];
+  for (const s of [b, h]) {
+    const p = room.seats[s];
+    if (p?.isBot) room.seats[s] = { ...p, playerId: `bot_${s}_${room.id}`, name: BOT_NAMES[s] };
+  }
+}
+
 const isLowTime = (room: HandBrainRoomState) => room.lowTimeAutoHand && activeMs(room) <= LOW_TIME_MS;
 
 function freshGame(variant: "standard" | "chess960", baseSeconds: number) {
@@ -95,6 +121,7 @@ export function createHandBrainRoom(opts?: {
   incrementSeconds?: number;
   lowTimeAutoHand?: boolean;
   variant?: "standard" | "chess960";
+  roleSwitch?: HandBrainRoleSwitch | null;
 }): HandBrainRoomState {
   const baseSeconds = opts?.baseSeconds ?? 300;
   const variant = opts?.variant ?? "standard";
@@ -106,6 +133,7 @@ export function createHandBrainRoom(opts?: {
     baseSeconds,
     incrementSeconds: opts?.incrementSeconds ?? 3,
     lowTimeAutoHand: opts?.lowTimeAutoHand ?? true,
+    roleSwitch: opts?.roleSwitch ?? null,
     seats: { wBrain: null, wHand: null, bBrain: null, bHand: null },
     chat: [],
     ...freshGame(variant, baseSeconds),
@@ -206,6 +234,8 @@ export function applyHandMove(
     if (room.turn === "w") room.whiteTimeMs += room.incrementSeconds * 1000;
     else room.blackTimeMs += room.incrementSeconds * 1000;
   }
+  // The last of this team's moves before a switch. Nothing is left to switch for once the game is over.
+  const switchedRoles = !over && movesUntilRoleSwitch(room.roleSwitch, played.color, room.moves) === 1;
   room.moves.push({
     ply: played.ply,
     color: played.color,
@@ -214,7 +244,9 @@ export function applyHandMove(
     from: played.from,
     to: played.to,
     fenAfter: played.fenAfter,
+    ...(switchedRoles ? { switchedRoles } : {}),
   });
+  if (switchedRoles) swapTeamRoles(room, played.color);
   room.fen = next.fen;
   room.pgn = next.pgn;
   room.turn = next.turn;
@@ -229,6 +261,34 @@ export function applyHandMove(
     room.phase = isLowTime(room) ? "HAND" : "BRAIN";
   }
   return { ok: true };
+}
+
+/** Between games: sets how often roles trade, for `team` or for both when the number is shared. */
+export function setRoleSwitchEvery(
+  room: HandBrainRoomState,
+  seat: HandBrainSeatKey,
+  team: unknown,
+  every: unknown
+): { ok: true } | { ok: false; error: string } {
+  const rs = room.roleSwitch;
+  if (!rs) return { ok: false, error: "Roles do not switch in this room." };
+  if (room.status === "LIVE") return { ok: false, error: "This is fixed once the game starts." };
+  const color = team === "w" || team === "b" ? team : (seat[0] as "w" | "b");
+  if (!canSetRoleSwitch(rs, room.seats, seat, color)) {
+    return { ok: false, error: "The other team sets its own number." };
+  }
+  const n = clampInt(every, ROLE_SWITCH_MIN, ROLE_SWITCH_MAX, rs[color]);
+  room.roleSwitch = rs.mode === "same" ? { ...rs, w: n, b: n } : { ...rs, [color]: n };
+  return { ok: true };
+}
+
+/** Sets up the next game. Everyone starts it in the role they started the last one, unless they swap. */
+export function resetHandBrainRoom(room: HandBrainRoomState, swapRoles: boolean): void {
+  for (const color of ["w", "b"] as const) {
+    const switches = room.moves.filter((m) => m.color === color && m.switchedRoles).length;
+    if ((switches % 2 === 1) !== swapRoles) swapTeamRoles(room, color);
+  }
+  Object.assign(room, freshGame(room.variant, room.baseSeconds));
 }
 
 function pickBotBrainPiece(room: HandBrainRoomState): HandBrainPieceType {
@@ -285,10 +345,10 @@ export async function registerHandBrainRoutes(app: FastifyInstance, io: Server):
   const swap_roles: Action = (room, seat) => {
     if (room.status !== "WAITING") return { ok: false, error: "Roles are fixed once the game starts." };
     // Always your own team, whatever the request says.
-    const [b, h] = seat.startsWith("w") ? (["wBrain", "wHand"] as const) : (["bBrain", "bHand"] as const);
-    [room.seats[b], room.seats[h]] = [room.seats[h], room.seats[b]];
+    swapTeamRoles(room, seat[0] as "w" | "b");
     return { ok: true };
   };
+  const set_role_switch: Action = (room, seat, _player, p) => setRoleSwitchEvery(room, seat, p.team, p.every);
 
   registerTeamGame<HandBrainSeatKey, HandBrainRoomState>(
     app,
@@ -298,20 +358,19 @@ export async function registerHandBrainRoutes(app: FastifyInstance, io: Server):
       path: "hand-brain",
       label: "Hand & Brain",
       seats: SEATS,
-      botNames: {
-        wBrain: "Chess7 Brain Bot (W)",
-        wHand: "Chess7 Hand Bot (W)",
-        bBrain: "Chess7 Brain Bot (B)",
-        bHand: "Chess7 Hand Bot (B)",
-      },
+      botNames: BOT_NAMES,
       defaults: { baseSeconds: 300, incrementSeconds: 3 },
       teamOf: (seat) => seat[0]!,
-      create: (body, tc) =>
-        createHandBrainRoom({
+      create: (body, tc) => {
+        const mode = body.roleSwitchMode;
+        const every = clampInt(body.roleSwitchEvery, ROLE_SWITCH_MIN, ROLE_SWITCH_MAX, ROLE_SWITCH_DEFAULT);
+        return createHandBrainRoom({
           ...tc,
           lowTimeAutoHand: body.lowTimeAutoHand !== false,
           variant: body.variant === "chess960" ? "chess960" : "standard",
-        }),
+          roleSwitch: mode === "same" || mode === "perTeam" ? { mode, w: every, b: every } : null,
+        });
+      },
       chat: (room) => room.chat,
       resetClock: (room, now) => void (room.lastTickAt = now),
       charge: chargeHandBrainClock,
@@ -325,13 +384,7 @@ export async function registerHandBrainRoutes(app: FastifyInstance, io: Server):
         room.result = white ? "0-1" : "1-0";
         room.resultReason = `${white ? "White" : "Black"} resigned`;
       },
-      reset(room, p) {
-        if (p.swapRoles) {
-          const s = room.seats;
-          [s.wBrain, s.wHand, s.bBrain, s.bHand] = [s.wHand, s.wBrain, s.bHand, s.bBrain];
-        }
-        Object.assign(room, freshGame(room.variant, room.baseSeconds));
-      },
+      reset: (room, p) => resetHandBrainRoom(room, Boolean(p.swapRoles)),
       botTurns(room) {
         const seat = `${room.turn}${room.phase === "BRAIN" ? "Brain" : "Hand"}` as HandBrainSeatKey;
         const player = room.seats[seat];
@@ -350,6 +403,6 @@ export async function registerHandBrainRoutes(app: FastifyInstance, io: Server):
       },
       match: matchHandBrainPlayers,
     },
-    { brain_select, hand_move, swap_roles }
+    { brain_select, hand_move, swap_roles, set_role_switch }
   );
 }

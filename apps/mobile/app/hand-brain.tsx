@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
-import type { HandBrainSeatKey } from "@chess7/chess-engine";
+import { ROLE_SWITCH_DEFAULT, type HandBrainRoleSwitch, type HandBrainSeatKey } from "@chess7/chess-engine";
+import { MoveCountInput } from "../src/components/MoveCountInput";
 import { useMobileAuth } from "../src/context/AuthContext";
 import { useTeamLobby } from "../src/lib/useTeamPlay";
 
@@ -19,6 +20,8 @@ export default function MobileHandBrainLobbyScreen() {
   const [preferredSeat, setPreferredSeat] = useState<HandBrainSeatKey>("wBrain");
   const [preferredRole, setPreferredRole] = useState<"BRAIN" | "HAND" | "ANY">("ANY");
   const [lowTimeAutoHand, setLowTimeAutoHand] = useState(true);
+  const [roleSwitchMode, setRoleSwitchMode] = useState<HandBrainRoleSwitch["mode"] | "off">("off");
+  const [roleSwitchEvery, setRoleSwitchEvery] = useState(ROLE_SWITCH_DEFAULT);
   const [joinCode, setJoinCode] = useState("");
   const lobby = useTeamLobby("hb", "hand-brain");
   const { queuing, error, ready, playerName } = lobby;
@@ -95,13 +98,53 @@ export default function MobileHandBrainLobbyScreen() {
           ))}
         </View>
 
+        <Text style={styles.label}>BRAIN &amp; HAND ROLES</Text>
+        <View style={styles.chipRow}>
+          {(
+            [
+              { id: "off", label: "Classic (fixed)" },
+              { id: "same", label: "Switch: same for both" },
+              { id: "perTeam", label: "Switch: each team picks" },
+            ] as const
+          ).map((m) => (
+            <TouchableOpacity
+              key={m.id}
+              style={[styles.chip, roleSwitchMode === m.id && styles.chipActive]}
+              onPress={() => setRoleSwitchMode(m.id)}
+            >
+              <Text style={[styles.chipText, roleSwitchMode === m.id && styles.chipTextActive]}>{m.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {roleSwitchMode !== "off" && (
+          <>
+            <View style={styles.switchRow}>
+              <Text style={[styles.chipText, { flex: 1 }]}>
+                {roleSwitchMode === "same" ? "Both teams switch every (moves)" : "Your team switches every (moves)"}
+              </Text>
+              <MoveCountInput
+                label="Moves before roles switch"
+                value={roleSwitchEvery}
+                onChange={setRoleSwitchEvery}
+              />
+            </View>
+            <Text style={styles.sub}>
+              Brain and Hand trade places each time their team has made this many moves.
+              {roleSwitchMode === "perTeam" &&
+                " The other team starts on the same number and can enter its own in the room before the match."}
+            </Text>
+          </>
+        )}
+
         <View style={styles.switchRow}>
           <Text style={styles.sub}>Under-10s Auto-Hand</Text>
           <Switch value={lowTimeAutoHand} onValueChange={setLowTimeAutoHand} thumbColor="#fbbf24" />
         </View>
 
         <TouchableOpacity style={styles.btnPrim} disabled={lobby.busy || !ready}
-          onPress={() => void lobby.createRoom(guestName, { ...settings, lowTimeAutoHand, preferredSeat })}>
+          onPress={() => void lobby.createRoom(guestName, {
+            ...settings, lowTimeAutoHand, preferredSeat, roleSwitchMode, roleSwitchEvery,
+          })}>
           <Text style={styles.btnPrimText}>Create Friendly Room</Text>
         </TouchableOpacity>
 

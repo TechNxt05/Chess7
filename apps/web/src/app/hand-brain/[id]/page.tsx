@@ -3,15 +3,19 @@
 import React, { use, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  canSetRoleSwitch,
   getFilteredLegalDestsForPieceType,
   HAND_BRAIN_PIECE_LABELS,
+  movesUntilRoleSwitch,
   type HandBrainPieceType,
+  type HandBrainRoleSwitch,
   type HandBrainSeatKey,
 } from "@chess7/chess-engine";
 import { QRCodeSVG } from "qrcode.react";
 import { Bot, Brain, Copy, Flag, Hand, Play, QrCode, RefreshCw, Send, Shuffle, X } from "lucide-react";
 import { Chess7Board } from "@/components/Chess7Board";
 import { CoachSlot, FormatRulesAndGuide } from "@/components/FormatRulesAndGuide";
+import { MoveCountInput } from "@/components/MoveCountInput";
 import { useChess7Theme } from "@/components/ThemeContext";
 import { playChessSound } from "@/lib/sound";
 import { formatClock, useCountdown } from "@/lib/useClock";
@@ -38,6 +42,7 @@ interface HandBrainRoomState {
   baseSeconds: number;
   incrementSeconds: number;
   lowTimeAutoHand: boolean;
+  roleSwitch?: HandBrainRoleSwitch | null;
   whiteTimeMs: number;
   blackTimeMs: number;
   seats: Record<HandBrainSeatKey, SeatPlayer | null>;
@@ -48,6 +53,7 @@ interface HandBrainRoomState {
     san: string;
     from: string;
     to: string;
+    switchedRoles?: boolean;
   }>;
   result: "1-0" | "0-1" | "1/2-1/2" | "*";
   resultReason: string | null;
@@ -153,6 +159,17 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
     return <div className="p-8 text-center text-sm text-slate-400">Loading Hand &amp; Brain room...</div>;
   }
 
+  const roleSwitch = room.roleSwitch ?? null;
+  const switchNote = (color: "w" | "b") => {
+    const left = movesUntilRoleSwitch(roleSwitch, color, room.moves);
+    if (left === null || room.status !== "LIVE") return null;
+    return left === 1 ? "Roles switch after the next move" : `Roles switch in ${left} moves`;
+  };
+  // Shown from the switch until this team has moved again.
+  const justSwitched =
+    room.status === "LIVE" && mySeat && room.moves.filter((m) => m.color === myColor).at(-1)?.switchedRoles;
+  const myRole = mySeat?.endsWith("Brain") ? "Brain" : "Hand";
+
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5">
       {needsName && (
@@ -190,6 +207,11 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-300">
               {Math.round(room.baseSeconds / 60)}+{room.incrementSeconds}
             </span>
+            {roleSwitch && (
+              <span className="rounded-full bg-cyan-400/20 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                Role Switch
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-400">
             {mySeat
@@ -256,12 +278,21 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
         </div>
       )}
 
+      {justSwitched && (
+        <div role="status" className="rounded-xl bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-100">
+          Roles switched! You are now the {myRole}.
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Board + Brain Piece Picker */}
         <div className="space-y-3 lg:col-span-7">
           <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-xs">
             <span className="font-bold text-slate-300">
               Black: {room.seats.bBrain?.name ?? "Open Brain"} &amp; {room.seats.bHand?.name ?? "Open Hand"}
+              {switchNote("b") && (
+                <span className="block text-[11px] font-medium text-cyan-300">{switchNote("b")}</span>
+              )}
             </span>
             <span className="font-mono text-base font-black text-amber-300">
               {formatClock(blackMs)}
@@ -288,6 +319,9 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
           <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-xs">
             <span className="font-bold text-slate-300">
               White: {room.seats.wBrain?.name ?? "Open Brain"} &amp; {room.seats.wHand?.name ?? "Open Hand"}
+              {switchNote("w") && (
+                <span className="block text-[11px] font-medium text-cyan-300">{switchNote("w")}</span>
+              )}
             </span>
             <span className="font-mono text-base font-black text-amber-300">
               {formatClock(whiteMs)}
@@ -414,6 +448,34 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
               })}
             </div>
 
+            {roleSwitch && room.status !== "LIVE" && (
+              <div className="space-y-2 rounded-xl border border-cyan-400/25 bg-cyan-400/5 p-3 text-xs text-slate-300">
+                <div className="font-bold text-cyan-200">
+                  Brain and Hand trade places every so many moves of their own team
+                </div>
+                {(roleSwitch.mode === "same" ? (["w"] as const) : (["w", "b"] as const)).map((color) => {
+                  const team = roleSwitch.mode === "same" ? "Both teams" : color === "w" ? "White" : "Black";
+                  return (
+                    <div key={color} className="flex items-center justify-between gap-2">
+                      <span className="font-bold">{team}</span>
+                      <span className="flex items-center gap-2">
+                        {canSetRoleSwitch(roleSwitch, room.seats, mySeat, color) ? (
+                          <MoveCountInput
+                            label={`${team}: moves before roles switch`}
+                            value={roleSwitch[color]}
+                            onChange={(every) => emit("set_role_switch", { team: color, every })}
+                          />
+                        ) : (
+                          <strong className="text-white">{roleSwitch[color]}</strong>
+                        )}{" "}
+                        {roleSwitch[color] === 1 ? "move" : "moves"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {room.status === "WAITING" && mySeat && (
               <div className="flex gap-2 pt-1">
                 <button
@@ -484,6 +546,12 @@ export default function HandBrainRoomPage({ params }: { params: Promise<{ id: st
                 >
                   {m.color === "w" ? `${Math.ceil(m.ply / 2)}. ` : ""}
                   <span className="text-amber-300">[{m.brainPiece.toUpperCase()}]</span> {m.san}
+                  {m.switchedRoles && (
+                    <span className="text-cyan-300" title="Roles switched after this move">
+                      {" "}
+                      ⇄
+                    </span>
+                  )}
                 </span>
               ))}
             </div>

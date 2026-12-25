@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  canSetRoleSwitch,
   getAvailableHandBrainPieceTypes,
   getFilteredLegalDestsForPieceType,
   getHighlightedSquaresForPieceType,
+  movesUntilRoleSwitch,
 } from "./handBrain.js";
 
 describe("Hand & Brain engine helpers", () => {
@@ -22,6 +24,26 @@ describe("Hand & Brain engine helpers", () => {
 
     const rookDests = getFilteredLegalDestsForPieceType(castleFen, "r");
     expect(rookDests.has("e1")).toBe(false);
+  });
+
+  it("counts down to a role switch using only that team's moves", () => {
+    const rs = { mode: "perTeam", w: 2, b: 3 } as const;
+    const moves = (["w", "b", "w", "b"] as const).map((color) => ({ color }));
+    expect(movesUntilRoleSwitch(rs, "w", [])).toBe(2);
+    expect(movesUntilRoleSwitch(rs, "w", moves)).toBe(2);
+    expect(movesUntilRoleSwitch(rs, "b", moves)).toBe(1);
+    expect(movesUntilRoleSwitch(null, "w", moves)).toBeNull();
+  });
+
+  it("lets a team set its own number, and anyone set a team of bots", () => {
+    const person = { isBot: false };
+    const seats = { wBrain: person, wHand: null, bBrain: { isBot: true }, bHand: null };
+    const rs = { mode: "perTeam", w: 5, b: 5 } as const;
+    expect(canSetRoleSwitch(rs, seats, "wBrain", "w")).toBe(true);
+    expect(canSetRoleSwitch(rs, seats, "wBrain", "b")).toBe(true);
+    expect(canSetRoleSwitch(rs, { ...seats, bHand: person }, "wBrain", "b")).toBe(false);
+    expect(canSetRoleSwitch({ ...rs, mode: "same" }, { ...seats, bHand: person }, "wBrain", "b")).toBe(true);
+    expect(canSetRoleSwitch(rs, seats, null, "w")).toBe(false);
   });
 
   it("restricts available piece types during check", () => {

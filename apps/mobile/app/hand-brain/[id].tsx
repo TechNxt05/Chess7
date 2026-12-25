@@ -2,12 +2,16 @@ import React, { useMemo, useState } from "react";
 import { Image, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import {
+  canSetRoleSwitch,
   getFilteredLegalDestsForPieceType,
   HAND_BRAIN_PIECE_LABELS,
+  movesUntilRoleSwitch,
   type HandBrainPieceType,
+  type HandBrainRoleSwitch,
   type HandBrainSeatKey,
 } from "@chess7/chess-engine";
 import { MobileBoard } from "../../src/components/MobileBoard";
+import { MoveCountInput } from "../../src/components/MoveCountInput";
 import { MobileFormatRulesAndGuide } from "../../src/components/MobileFormatRulesAndGuide";
 import { WEB_BASE } from "../../src/lib/api";
 import { triggerMobileFeedback } from "../../src/lib/mobileSound";
@@ -33,10 +37,11 @@ interface HandBrainRoomState {
   phase: "BRAIN" | "HAND";
   selectedPieceType: HandBrainPieceType | null;
   availablePieceTypes: HandBrainPieceType[];
+  roleSwitch?: HandBrainRoleSwitch | null;
   whiteTimeMs: number;
   blackTimeMs: number;
   seats: Record<HandBrainSeatKey, SeatPlayer | null>;
-  moves: Array<{ ply: number; color: "w" | "b"; brainPiece: string; san: string; from: string; to: string }>;
+  moves: Array<{ ply: number; color: "w" | "b"; brainPiece: string; san: string; from: string; to: string; switchedRoles?: boolean }>;
   result: string;
   resultReason: string | null;
 }
@@ -101,12 +106,26 @@ export default function MobileHandBrainRoomScreen() {
     );
   }
 
+  const roleSwitch = room.roleSwitch ?? null;
+  const switchNote = (color: "w" | "b") => {
+    const left = movesUntilRoleSwitch(roleSwitch, color, room.moves);
+    if (left === null || room.status !== "LIVE") return null;
+    return left === 1 ? "Roles switch after the next move" : `Roles switch in ${left} moves`;
+  };
+  // Shown from the switch until this team has moved again.
+  const justSwitched =
+    room.status === "LIVE" && mySeat && room.moves.filter((m) => m.color === myColor).at(-1)?.switchedRoles;
+  const myRole = mySeat?.endsWith("Brain") ? "Brain" : "Hand";
+
   const teamBar = (color: "w" | "b") => (
     <View style={styles.clockBar}>
-      <Text style={styles.sub}>
-        {color === "w" ? "White" : "Black"}: {room.seats[`${color}Brain`]?.name ?? "Open"} &amp;{" "}
-        {room.seats[`${color}Hand`]?.name ?? "Open"}
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.sub}>
+          {color === "w" ? "White" : "Black"}: {room.seats[`${color}Brain`]?.name ?? "Open"} &amp;{" "}
+          {room.seats[`${color}Hand`]?.name ?? "Open"}
+        </Text>
+        {switchNote(color) && <Text style={styles.switchNote}>{switchNote(color)}</Text>}
+      </View>
       <Countdown
         sync={room}
         ms={color === "w" ? room.whiteTimeMs : room.blackTimeMs}
@@ -150,6 +169,29 @@ export default function MobileHandBrainRoomScreen() {
           );
         })}
       </View>
+
+      {roleSwitch && room.status !== "LIVE" && (
+        <View style={styles.switchBox}>
+          <Text style={styles.switchNote}>Brain and Hand trade places every so many moves of their own team</Text>
+          {(roleSwitch.mode === "same" ? (["w"] as const) : (["w", "b"] as const)).map((color) => {
+            const team = roleSwitch.mode === "same" ? "Both teams" : color === "w" ? "White" : "Black";
+            return (
+              <View key={color} style={styles.switchRow}>
+                <Text style={styles.seatName}>{team} (moves)</Text>
+                {canSetRoleSwitch(roleSwitch, room.seats, mySeat, color) ? (
+                  <MoveCountInput
+                    label={`${team}: moves before roles switch`}
+                    value={roleSwitch[color]}
+                    onChange={(every) => emit("set_role_switch", { team: color, every })}
+                  />
+                ) : (
+                  <Text style={styles.clock}>{roleSwitch[color]}</Text>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
 
       {room.status === "WAITING" && (
         <View style={styles.row}>
@@ -226,6 +268,7 @@ export default function MobileHandBrainRoomScreen() {
 
       {!online && <Text style={styles.err}>Connection lost. Reconnecting...</Text>}
       {error && <Text style={styles.err}>{error}</Text>}
+      {justSwitched && <Text style={styles.switched}>Roles switched! You are now the {myRole}.</Text>}
       {/* Before and after a match the next step is here, so it must not hide below the board. */}
       {room.status !== "LIVE" && seats}
       {teamBar(myColor === "w" ? "b" : "w")}
@@ -381,6 +424,17 @@ const styles = StyleSheet.create({
   claimBtn: { backgroundColor: "rgba(56, 189, 248, 0.2)", borderRadius: 6, paddingVertical: 4, alignItems: "center" },
   claimText: { color: "#7dd3fc", fontSize: 10, fontWeight: "800" },
   row: { flexDirection: "row", gap: 8 },
+  switchBox: { borderRadius: 10, borderWidth: 1, borderColor: "rgba(56, 189, 248, 0.3)", padding: 10, gap: 8 },
+  switchRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  switchNote: { color: "#7dd3fc", fontSize: 11, fontWeight: "700" },
+  switched: {
+    backgroundColor: "rgba(56, 189, 248, 0.2)",
+    borderRadius: 8,
+    padding: 10,
+    color: "#e0f2fe",
+    fontSize: 13,
+    fontWeight: "800",
+  },
   btnPrim: { backgroundColor: "#fbbf24", borderRadius: 10, paddingVertical: 10, alignItems: "center" },
   btnPrimText: { color: "#090d16", fontSize: 12, fontWeight: "900" },
   btnSec: { backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 10, paddingVertical: 10, alignItems: "center" },

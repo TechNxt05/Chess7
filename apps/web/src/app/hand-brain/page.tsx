@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import { Brain, Hand, Hash, Swords, Users } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { useTeamLobby } from "@/lib/useTeamPlay";
-import type { HandBrainSeatKey } from "@chess7/chess-engine";
+import { MoveCountInput } from "@/components/MoveCountInput";
+import { ROLE_SWITCH_DEFAULT, type HandBrainRoleSwitch, type HandBrainSeatKey } from "@chess7/chess-engine";
 
 const TIME_CONTROLS = [
   { label: "3+0 Blitz", base: 180, inc: 0 },
@@ -22,6 +23,8 @@ export default function HandBrainLobbyPage() {
   const [preferredSeat, setPreferredSeat] = useState<HandBrainSeatKey>("wBrain");
   const [variant, setVariant] = useState<"standard" | "chess960">("standard");
   const [lowTimeAutoHand, setLowTimeAutoHand] = useState(true);
+  const [roleSwitchMode, setRoleSwitchMode] = useState<HandBrainRoleSwitch["mode"] | "off">("off");
+  const [roleSwitchEvery, setRoleSwitchEvery] = useState(ROLE_SWITCH_DEFAULT);
   const [joinCode, setJoinCode] = useState("");
   const lobby = useTeamLobby("hb", "hand-brain");
   const { queuing, error } = lobby;
@@ -41,6 +44,8 @@ export default function HandBrainLobbyPage() {
       lowTimeAutoHand,
       variant,
       preferredSeat,
+      roleSwitchMode,
+      roleSwitchEvery,
     });
   const handleJoinCode = () => {
     if (joinCode.trim()) void lobby.joinCode(guestName, joinCode);
@@ -138,6 +143,57 @@ export default function HandBrainLobbyPage() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-400">
+              Brain &amp; Hand Roles
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+              {(
+                [
+                  { id: "off", label: "Classic (fixed)" },
+                  { id: "same", label: "Switch: same for both" },
+                  { id: "perTeam", label: "Switch: each team picks" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={roleSwitchMode === m.id}
+                  onClick={() => setRoleSwitchMode(m.id)}
+                  className={`rounded-xl px-3 py-1.5 ${
+                    roleSwitchMode === m.id
+                      ? "bg-amber-400 text-slate-950"
+                      : "bg-white/5 text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {roleSwitchMode !== "off" && (
+              <div className="mt-2 space-y-2 rounded-xl border border-white/10 bg-slate-950/50 p-3 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold">
+                    {roleSwitchMode === "same" ? "Both teams switch every" : "Your team switches every"}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <MoveCountInput
+                      label="Moves before roles switch"
+                      value={roleSwitchEvery}
+                      onChange={setRoleSwitchEvery}
+                    />
+                    {roleSwitchEvery === 1 ? "move" : "moves"}
+                  </span>
+                </div>
+                <p className="text-slate-400">
+                  Brain and Hand trade places each time their team has made this many moves.
+                  {roleSwitchMode === "perTeam" &&
+                    " The other team starts on the same number and can enter its own in the room before the match."}
+                </p>
+              </div>
+            )}
           </div>
 
           <div>
